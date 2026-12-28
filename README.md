@@ -24,6 +24,15 @@ To download the search queries and products (1.2 GB) and build the tables in `da
 uv run pipeline/esci.py
 ```
 
+To evaluate a search method (`random`, `bm25_title` or `bm25_full`):
+
+```bash
+uv run eval/rerank.py --method bm25_full --split dev   # sort the graded products of each query
+uv run eval/retrieve.py --method bm25_full             # search all 1.2 million US products
+```
+
+The first run of a BM25 method builds its index, which takes up to two minutes and 7 GB of memory.
+
 ## Data sources
 
 | Dataset | Used for | Licence |

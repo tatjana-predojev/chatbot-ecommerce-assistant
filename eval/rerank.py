@@ -1,0 +1,70 @@
+"""Score the graded products of each query with one method and print the ranking metrics.
+
+Run with `uv run eval/rerank.py --method bm25_title --split dev`. An existing run is read, not scored again.
+"""
+
+import argparse
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+import polars as pl
+
+from eval import metrics
+from search import bm25
+
+# Takes the judgments and returns a run.
+Scorer = Callable[[pl.DataFrame], pl.DataFrame]
+
+
+def score_random(judgments: pl.DataFrame) -> pl.DataFrame:
+    rows = judgments.select("query_id", "product_id").sort("query_id", "product_id")
+    return rows.with_columns(score=pl.Series(np.random.default_rng(metrics.SEED).random(rows.height)))
+
+
+def score_with_index(judgments: pl.DataFrame, index: bm25.BM25Index) -> pl.DataFrame:
+    parts = []
+    for _, group in judgments.group_by("query_id", maintain_order=True):
+        scores = index.score(group["query"][0], group["product_id"].to_list())
+        parts.append(group.select("query_id", "product_id", score=pl.Series(scores, dtype=pl.Float64)))
+    return pl.concat(parts)
+
+
+def get_scorer(method: str, data_dir: Path) -> Scorer:
+    if method == "random":
+        return score_random
+    return lambda judgments: score_with_index(
+        judgments, bm25.load_index(method, data_dir / "esci" / "products.parquet", data_dir / "index")
+    )
+
+
+def get_run(judgments: pl.DataFrame, scorer: Scorer, path: Path) -> pl.DataFrame:
+    """Read the run, or score and save it if it does not exist."""
+    if path.exists():
+        print(f"using the existing run {path}")
+    else:
+        metrics.write_run(scorer(judgments), path)
+        print(f"wrote {path}")
+    return metrics.read_run(path)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--method", required=True, choices=["random", *bm25.INPUTS])
+    parser.add_argument("--split", required=True, choices=["train", "dev", "test"])
+    parser.add_argument("--data-dir", type=Path, default=Path("data"))
+    parser.add_argument("--runs-dir", type=Path, default=Path("runs"))
+    args = parser.parse_args()
+
+    judgments = pl.read_parquet(args.data_dir / "esci" / "judgments.parquet").filter(pl.col("split") == args.split)
+    path = metrics.rerank_run_path(args.method, args.split, args.runs_dir)
+    result = metrics.rerank_metrics(get_run(judgments, get_scorer(args.method, args.data_dir), path), judgments)
+
+    print(f"{args.method} on {args.split}: {result.height:,} queries, mean and 95% interval")
+    for metric in ("ndcg", "ndcg@10", "mrr"):
+        mean, low, high = metrics.bootstrap(result[metric])
+        print(f"{metric:8} {mean:.4f}  [{low:.4f}, {high:.4f}]")
+
+
+if __name__ == "__main__":
+    main()
