@@ -18,6 +18,12 @@ uv sync         # install the dependencies
 uv run pytest   # run the tests
 ```
 
+To download the search queries and products (1.2 GB) and build the tables in `data/esci/`:
+
+```bash
+uv run pipeline/esci.py
+```
+
 ## Data sources
 
 | Dataset | Used for | Licence |

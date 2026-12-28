@@ -37,6 +37,7 @@ accurate.
 
 - `uv sync`: install the dependencies.
 - `uv run pytest`: run the tests.
+- `uv run pipeline/esci.py`: download ESCI (1.2 GB) and write `data/esci/`.
 
 Add the commands here as they come to exist.
 
