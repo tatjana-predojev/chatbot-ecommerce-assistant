@@ -33,6 +33,11 @@ accurate.
 - `tests/`: pytest, on small invented examples.
 - `docs/phase<N>.md`: phase specs. Now: `docs/phase1.md`.
 
+## Commands
+
+- `uv sync`: install the dependencies.
+- `uv run pytest`: run the tests.
+
 Add the commands here as they come to exist.
 
 ## Rules for the coding agent

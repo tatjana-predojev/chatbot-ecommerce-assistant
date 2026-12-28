@@ -1,0 +1,14 @@
+# Secrets and local settings
+.env
+.claude/settings.local.json
+.idea/
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Amazon data, derived tables and cached scores: never commit
+data/
+runs/
+logs/
