@@ -4,7 +4,9 @@ version = "0.1.0"
 description = "A chatbot that finds products and answers questions about them, in English and German"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "polars>=2.2.0",
+]
 
 # Installed as a package so that scripts can import from each other's folders.
 [build-system]
