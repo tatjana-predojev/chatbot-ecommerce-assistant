@@ -7,7 +7,7 @@ retrieval-augmented generation (RAG) over product specifications and reviews.
 ## Status
 
 Phase 1 is in progress: building the data and a BM25 keyword search baseline
-([spec](docs/phase1.md)). There are no results and no chatbot yet.
+([spec](docs/phase1.md)). The BM25 baseline runs. The results page and the chatbot do not exist yet.
 
 ## Setup
 
@@ -23,6 +23,15 @@ To download the search queries and products (1.2 GB) and build the tables in `da
 ```bash
 uv run pipeline/esci.py
 ```
+
+To evaluate a search method (`random`, `bm25_title` or `bm25_full`):
+
+```bash
+uv run eval/rerank.py --method bm25_full --split dev   # sort the graded products of each query
+uv run eval/retrieve.py --method bm25_full             # search all 1.2 million US products
+```
+
+The first run of a BM25 method builds its index, which takes up to two minutes and 7 GB of memory.
 
 ## Data sources
 

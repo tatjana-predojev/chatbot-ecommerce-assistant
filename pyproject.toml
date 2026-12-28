@@ -5,6 +5,7 @@ description = "A chatbot that finds products and answers questions about them, i
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "bm25s>=0.3.17",
     "numpy>=2.5.5",
     "polars>=2.2.0",
 ]

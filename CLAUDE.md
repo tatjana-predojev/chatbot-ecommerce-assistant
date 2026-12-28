@@ -38,6 +38,8 @@ accurate.
 - `uv sync`: install the dependencies.
 - `uv run pytest`: run the tests.
 - `uv run pipeline/esci.py`: download ESCI (1.2 GB) and write `data/esci/`.
+- `uv run eval/rerank.py --method <random|bm25_title|bm25_full> --split dev`: score the graded products.
+- `uv run eval/retrieve.py --method <bm25_title|bm25_full>`: search all US products (`dev` only).
 
 Add the commands here as they come to exist.
 
