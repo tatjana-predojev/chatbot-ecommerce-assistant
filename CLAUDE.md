@@ -1,0 +1,52 @@
+# chatbot-ecommerce-assistant
+
+Portfolio project for AI engineer roles: a chatbot that finds products and answers questions about them,
+in English and German, using public Amazon data. The focus is search: keyword, semantic and hybrid search,
+reranking, and RAG over specifications and reviews. The README is the public summary of results, so keep it
+accurate.
+
+## Fixed choices (do not change without asking)
+
+- Seed: `0` everywhere.
+- Ranking data: Amazon ESCI, small version, locale `us`. Use its own `train` / `test` split. `dev` is 10% of
+  the `train` queries (seed 0).
+- `test` is for final numbers only: one scored run per method, never for tuning or for choosing between
+  variants. Everything else uses `dev`.
+- Ranking gains: Exact 1.0, Substitute 0.1, Complement 0.01, Irrelevant 0.0. nDCG uses linear gains and a
+  log2 discount.
+- Product details and reviews: Amazon Reviews 2023, categories `Home_and_Kitchen` and `Appliances` only,
+  joined on ESCI `product_id` = `parent_asin`.
+- Demo catalogue: up to 20,000 products that have a price and at least 5 usable reviews, with at most 20
+  reviews each.
+- From Phase 2: Qdrant in Docker; embeddings BGE-M3, Qwen3-Embedding-0.6B and OpenAI
+  `text-embedding-3-small`; rerankers bge-reranker-v2-m3 and Qwen3-Reranker-0.6B.
+- From Phase 3: chat model OpenAI `gpt-6-luna`, compared once with self-hosted Qwen3-4B; Chainlit; plain
+  Python, no agent framework. OpenAI is the only paid API. GPU work runs on Modal (L4).
+
+## Layout
+
+- `pipeline/`: download, join and build scripts. `pipeline/build.py` runs them all.
+- `search/`: rankers and retrievers.
+- `eval/`: metrics and evaluation scripts.
+- `data/`, `runs/`: downloaded data, derived tables and cached scores. Git-ignored.
+- `results/`: committed summaries and figures (numbers only, no product or review text).
+- `tests/`: pytest, on small invented examples.
+- `docs/phase<N>.md`: phase specs. Now: `docs/phase1.md`.
+
+Add the commands here as they come to exist.
+
+## Rules for the coding agent
+
+- Work one step per session: read the step, propose a plan, wait for approval, implement, then run the
+  "done when" checks and `uv run pytest`.
+- One step per branch and pull request. Commit messages say what changed and why.
+- Ask before running anything that costs money or uses a GPU (OpenAI, Modal), and before any download over
+  5 GB. Never leave a Modal app running.
+- Never commit raw or derived Amazon data, including in tests, notebooks, logs or `results/`. Amazon Reviews
+  2023 has no licence and is shared mainly for research. Never store its `user_id`.
+- Cache downloads and scores. Do not repeat a download or an API call for something that already exists.
+- If a number differs from the one a spec expects, report it and investigate. Do not adjust the metric or
+  the data to match.
+- Python 3.12, uv for dependencies, type hints, small pure functions, `argparse` CLIs runnable with
+  `uv run`.
+- Secrets go in `.env`, never committed.
