@@ -5,6 +5,7 @@ description = "A chatbot that finds products and answers questions about them, i
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "numpy>=2.5.5",
     "polars>=2.2.0",
 ]
 
@@ -22,4 +23,5 @@ testpaths = ["tests"]
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "scikit-learn>=1.10.0",
 ]
