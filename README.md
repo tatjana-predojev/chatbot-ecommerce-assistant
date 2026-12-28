@@ -7,7 +7,7 @@ retrieval-augmented generation (RAG) over product specifications and reviews.
 ## Status
 
 Phase 1 is in progress: building the data and a BM25 keyword search baseline
-([spec](docs/phase1.md)). There are no results and no chatbot yet.
+([spec](docs/phase1.md)). The BM25 baseline runs. The results page and the chatbot do not exist yet.
 
 ## Setup
 
