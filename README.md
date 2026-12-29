@@ -7,8 +7,8 @@ retrieval-augmented generation (RAG) over product specifications and reviews.
 ## Status
 
 Phase 1 is in progress: building the data and a BM25 keyword search baseline
-([spec](docs/phase1.md)). The BM25 baseline runs and the product details are
-joined. The results page and the chatbot do not exist yet.
+([spec](docs/phase1.md)). The BM25 baseline runs and the demo
+catalogue is built ([its numbers](results/data.md)). The search results page and the chatbot do not exist yet.
 
 ## Setup
 
@@ -31,6 +31,13 @@ queries:
 ```bash
 uv run pipeline/metadata.py   # streams 12 GB and keeps only the matching products
 uv run pipeline/segments.py   # downloads 1.2 GB
+```
+
+To add reviews and build the demo catalogue for the chatbot:
+
+```bash
+uv run pipeline/reviews.py     # streams 32 GB and keeps up to 20 reviews per product
+uv run pipeline/catalogue.py   # writes data/catalogue/ and results/data.md
 ```
 
 To evaluate a search method (`random`, `bm25_title` or `bm25_full`):
