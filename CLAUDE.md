@@ -18,6 +18,7 @@ accurate.
   joined on ESCI `product_id` = `parent_asin`.
 - Demo catalogue: up to 20,000 products that have a price and at least 5 usable reviews, with at most 20
   reviews each.
+- Product text for every embedding model and reranker: title, brand, color and bullets, cut at 256 tokens.
 - From Phase 2: Qdrant in Docker; embeddings BGE-M3, Qwen3-Embedding-0.6B and OpenAI
   `text-embedding-3-small`; rerankers bge-reranker-v2-m3 and Qwen3-Reranker-0.6B.
 - From Phase 3: chat model OpenAI `gpt-6-luna`, compared once with self-hosted Qwen3-4B; Chainlit; plain
@@ -28,10 +29,11 @@ accurate.
 - `pipeline/`: download, join and build scripts. `pipeline/build.py` runs them all.
 - `search/`: rankers and retrievers.
 - `eval/`: metrics and evaluation scripts.
+- `gpu/`: Modal apps for embedding, reranking and fine-tuning (from Phase 2).
 - `data/`, `runs/`: downloaded data, derived tables and cached scores. Git-ignored.
 - `results/`: committed summaries and figures (numbers only, no product or review text).
 - `tests/`: pytest, on small invented examples.
-- `docs/phase<N>.md`: phase specs. Now: `docs/phase1.md`.
+- `docs/phase<N>.md`: phase specs. Done: `docs/phase1.md`. Now: `docs/phase2.md`.
 
 ## Commands
 
