@@ -6,9 +6,18 @@ retrieval-augmented generation (RAG) over product specifications and reviews.
 
 ## Status
 
-Phase 1 is in progress: building the data and a BM25 keyword search baseline
-([spec](docs/phase1.md)). The BM25 baseline runs and the demo
-catalogue is built ([its numbers](results/data.md)). The search results page and the chatbot do not exist yet.
+Phase 1 is finished: the data and a BM25 keyword search baseline ([spec](docs/phase1.md)). Semantic search is next.
+The chatbot does not exist yet.
+
+## Results so far
+
+- [Search results](results/search.md): how well each method ranks the products
+- [Demo catalogue in numbers](results/data.md): 20,000 products with 344,866 reviews
+
+BM25 is clearly better than a random order of the graded products: nDCG@10 is 0.699 against 0.580 on 8,956 test
+queries. Home and kitchen queries are harder than the rest: BM25 gains 0.085 over a random order there, and 0.123
+in other categories. Keyword search fails on queries with "without", on misspellings, and when the product uses
+other words than the query.
 
 ## Setup
 
@@ -19,32 +28,29 @@ uv sync         # install the dependencies
 uv run pytest   # run the tests
 ```
 
-To download the search queries and products (1.2 GB) and build the tables in `data/esci/`:
+To build all the data (46.8 GB of downloads, of which 2.4 GB is stored):
 
 ```bash
-uv run pipeline/esci.py
+uv run pipeline/build.py
 ```
 
-To add prices, ratings and specifications for home and kitchen products, and to mark the home and kitchen
-queries:
+It runs these steps, skips those that are finished, and continues after an interruption. Each can also be run
+alone:
 
-```bash
-uv run pipeline/metadata.py   # streams 12 GB and keeps only the matching products
-uv run pipeline/segments.py   # downloads 1.2 GB
-```
-
-To add reviews and build the demo catalogue for the chatbot:
-
-```bash
-uv run pipeline/reviews.py     # streams 32 GB and keeps up to 20 reviews per product
-uv run pipeline/catalogue.py   # writes data/catalogue/ and results/data.md
-```
+| Script | Download | Result |
+|---|---|---|
+| `pipeline/esci.py` | 1.2 GB | search queries, grades and products |
+| `pipeline/metadata.py` | 12.1 GB, not stored | prices, ratings and specifications |
+| `pipeline/segments.py` | 1.2 GB | which queries are about home and kitchen |
+| `pipeline/reviews.py` | 32.3 GB, not stored | up to 20 reviews per product |
+| `pipeline/catalogue.py` | none | the demo catalogue and `results/data.md` |
 
 To evaluate a search method (`random`, `bm25_title` or `bm25_full`):
 
 ```bash
 uv run eval/rerank.py --method bm25_full --split dev   # sort the graded products of each query
 uv run eval/retrieve.py --method bm25_full             # search all 1.2 million US products
+uv run eval/report.py                                  # write the tables of results/search.md from saved runs
 ```
 
 Add `--segment home_kitchen` to `eval/rerank.py` to report only the home and kitchen queries.
