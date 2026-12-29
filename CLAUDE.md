@@ -37,6 +37,7 @@ accurate.
 
 - `uv sync`: install the dependencies.
 - `uv run pytest`: run the tests.
+- `uv run pipeline/build.py`: run all the pipeline scripts below in order, skipping finished steps.
 - `uv run pipeline/esci.py`: download ESCI (1.2 GB) and write `data/esci/`.
 - `uv run pipeline/metadata.py`: stream the product details (12 GB, not stored) and write
   `data/products/metadata.parquet`. Continues after an interruption.
@@ -48,6 +49,8 @@ accurate.
 - `uv run eval/rerank.py --method <random|bm25_title|bm25_full> --split dev`: score the graded products. Add
   `--segment <home_kitchen|other|unknown>` to report only those queries.
 - `uv run eval/retrieve.py --method <bm25_title|bm25_full>`: search all US products (`dev` only).
+- `uv run eval/report.py`: write the tables of `results/search.md` from the cached runs. The text outside the
+  markers is written by hand.
 
 Add the commands here as they come to exist.
 
