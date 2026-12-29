@@ -48,10 +48,21 @@ def get_run(judgments: pl.DataFrame, scorer: Scorer, path: Path) -> pl.DataFrame
     return metrics.read_run(path)
 
 
+def filter_segment(result: pl.DataFrame, segments: pl.DataFrame, segment: str) -> pl.DataFrame:
+    """Keep the per-query results of one segment."""
+    if missing := result.join(segments, on="query_id", how="anti").height:
+        raise ValueError(f"{missing:,} queries have no segment")
+    kept = result.join(segments.filter(pl.col("segment") == segment), on="query_id", how="semi")
+    if kept.is_empty():
+        raise ValueError(f"no query is in the segment {segment}")
+    return kept
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--method", required=True, choices=["random", *bm25.INPUTS])
     parser.add_argument("--split", required=True, choices=["train", "dev", "test"])
+    parser.add_argument("--segment", choices=["home_kitchen", "other", "unknown"], help="report only these queries")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--runs-dir", type=Path, default=Path("runs"))
     args = parser.parse_args()
@@ -60,7 +71,12 @@ def main() -> None:
     path = metrics.rerank_run_path(args.method, args.split, args.runs_dir)
     result = metrics.rerank_metrics(get_run(judgments, get_scorer(args.method, args.data_dir), path), judgments)
 
-    print(f"{args.method} on {args.split}: {result.height:,} queries, mean and 95% interval")
+    if args.segment:
+        segments = pl.read_parquet(args.data_dir / "esci" / "query_segment.parquet")
+        result = filter_segment(result, segments, args.segment)
+
+    name = f"{args.split} ({args.segment})" if args.segment else args.split
+    print(f"{args.method} on {name}: {result.height:,} queries, mean and 95% interval")
     for metric in ("ndcg", "ndcg@10", "mrr"):
         mean, low, high = metrics.bootstrap(result[metric])
         print(f"{metric:8} {mean:.4f}  [{low:.4f}, {high:.4f}]")
