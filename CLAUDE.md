@@ -42,6 +42,9 @@ accurate.
   `data/products/metadata.parquet`. Continues after an interruption.
 - `uv run pipeline/segments.py`: download the product categories (1.2 GB) and write
   `data/esci/query_segment.parquet`.
+- `uv run pipeline/reviews.py`: stream the reviews (32 GB, not stored) and write `data/products/reviews.parquet`.
+  Continues after an interruption.
+- `uv run pipeline/catalogue.py`: build the demo catalogue in `data/catalogue/` and write `results/data.md`.
 - `uv run eval/rerank.py --method <random|bm25_title|bm25_full> --split dev`: score the graded products. Add
   `--segment <home_kitchen|other|unknown>` to report only those queries.
 - `uv run eval/retrieve.py --method <bm25_title|bm25_full>`: search all US products (`dev` only).
