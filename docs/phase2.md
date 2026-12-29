@@ -200,8 +200,11 @@ ESCI has no German queries, so translate English ones and keep the grades.
 - Sample 300 `dev` and 300 `test` queries of the `home_kitchen` segment that do not contain non-English text
   (seed 0). If `dev` has fewer than 300, use all of them. Do not score anything on `test` in this step.
 - Translate them with `gpt-6-luna` as a German shopper would type them: short, brand names and sizes
-  unchanged. Save them in `data/german/queries.parquet`, with a CSV of the 300 `test` queries for me to
-  correct. Read my corrections back, and report how many I changed.
+  unchanged. Translate each query once and save it in `data/german/queries.parquet`, so that every method gets
+  the same queries. Nobody corrects them by hand.
+- Check them automatically: no empty answers, and every number of the English query is still
+  there. Report how many fail, and how many are identical to the English query. Translate the failed ones once
+  more, and drop those that fail again.
 - On the German `dev` queries, compare BM25, the chosen embedding model, hybrid search and the best reranker.
   Show each score next to the score of the same queries in English.
 - Add one more variant: `gpt-6-luna` translates the German query to English first, and then the English setup
@@ -209,11 +212,14 @@ ESCI has no German queries, so translate English ones and keep the grades.
 - Choose the setup for German on `dev`. It may differ from the English one, because BM25 finds few German
   words in English product texts.
 
-The last variant has an unfair advantage: it translates back a text that came from English. Say this next to
-its number.
+Say two limits next to the German numbers:
 
-Done when: the German `dev` table is complete, the setup for German is chosen, and I have checked the 300
-`test` queries.
+- The queries are machine translations that no person checked, so a lower score can come from a bad translation
+  as well as from the search. Real German questions follow in Phase 4 (xPQA).
+- The last variant has an unfair advantage: it translates back a text that came from English.
+
+Done when: the German `dev` table is complete, the setup for German is chosen, and the results of the automatic
+check are reported.
 
 ## Step 9: Final numbers and the results page
 
@@ -224,7 +230,8 @@ list and the cost before you start. Nothing is chosen or changed after this.
 `eval/report.py` adds to `results/search.md`:
 
 - the new rows in the tables of Phase 1, with paired differences from `bm25_full` instead of `bm25_title`
-- a German table, with the English score of the same queries next to it
+- a German table, labelled "machine-translated queries, not checked by a person", with the English score of the
+  same queries next to it
 - a table with latency (median and 95th percentile, and on which hardware) and cost per 1,000 searches for
   each method: query embedding, search, and reranking of 50 products
 - the "without" table on `dev`, with the best embedding model and the best reranker added
