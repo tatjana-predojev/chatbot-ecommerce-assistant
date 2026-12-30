@@ -15,7 +15,7 @@ def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
             for p, label, gain in (("e", "E", 1.0), ("i", "I", 0.0))
         ]
     )
-    segments = pl.DataFrame({"query_id": [1, 2, 3, 4], "segment": ["home_kitchen", "other", "other", "other"]})
+    segments = pl.DataFrame({"query_id": [1, 2, 3, 4], "segment": ["home_kitchen", "other", "home_kitchen", "other"]})
 
     def run(good: set[int], queries: tuple[int, ...]) -> pl.DataFrame:
         rows = [(q, p, float((p == "e") == (q in good))) for q in queries for p in ("e", "i")]
@@ -25,7 +25,9 @@ def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
     for method, good in (("random", set()), ("bm25_title", {1}), ("bm25_full", {1, 2})):
         metrics.write_run(run(good, (1, 2)), metrics.rerank_run_path(method, "test", runs_dir))
     # On dev, bm25_full is right for query 4 only, which does not have the word "without".
-    for method, good in (("random", set()), ("bm25_full", {4})):
+    # The embedding models: bge_m3 is right for query 3 only, the others for both.
+    dev_good = {"random": set(), "bm25_full": {4}, "bge_m3": {3}, "qwen3_emb": {3, 4}, "openai_small": {3, 4}}
+    for method, good in dev_good.items():
         metrics.write_run(run(good, (3, 4)), metrics.rerank_run_path(method, "dev", runs_dir))
     for method in ("bm25_title", "bm25_full"):
         metrics.write_run(run({3, 4}, (3, 4)), metrics.retrieval_run_path(method, "dev", runs_dir))
@@ -34,7 +36,8 @@ def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
 
 def test_table_numbers(tmp_path: Path) -> None:
     text = report.build_tables(*make_inputs(tmp_path), tmp_path)
-    every, home = text.split("### The 1 home and kitchen test queries")
+    test, dev = text.split("## Ranking the graded products, `dev`")
+    every, home = test.split("### The 1 home and kitchen test queries")
     assert "### All 2 test queries" in every
     # The Exact product is at rank 2 in a wrong order: MRR 1/2 and nDCG 1/log2(3) = 0.631.
     assert "| Random order | 0.631 [0.631, 0.631] | 0.631 [0.631, 0.631] | 0.500 [0.500, 0.500] |" in every
@@ -42,9 +45,18 @@ def test_table_numbers(tmp_path: Path) -> None:
     assert "| BM25, title + brand + color + bullets | +0.185 [+0.000, +0.369] |" in every
     assert "| Random order | -0.185 [-0.369, +0.000] |" in every
     assert "| BM25, title only | 1.000 [1.000, 1.000] |" in home
-    assert '| With the word "without" | 1 | 0.631 [0.631, 0.631] | 0.631 [0.631, 0.631] | +0.000' in home
-    assert "| All others | 1 | 0.631 [0.631, 0.631] | 1.000 [1.000, 1.000] | +0.369" in home
-    assert "| Highest possible | 1.000 | 1.000 |" in home
+    assert "| Highest possible | 1.000 | 1.000 |" in dev
+
+    dev_every, rest = dev.split("### The 1 home and kitchen dev queries")
+    dev_home, without = rest.split('### Queries with "without"')
+    assert "| Qwen3-Embedding-0.6B | 1.000 [1.000, 1.000] |" in dev_every
+    assert "| Qwen3-Embedding-0.6B - BGE-M3 | +0.185 [+0.000, +0.369] |" in dev_every
+    assert "| BGE-M3 - BM25, title + brand + color + bullets | +0.369 [+0.369, +0.369] |" in dev_home
+    # Query 3 has the word, query 4 does not.
+    right, wrong = "1.000 [1.000, 1.000] | +0.369 [+0.369, +0.369]", "0.631 [0.631, 0.631] | +0.000 [+0.000, +0.000]"
+    assert '| Method | With "without" (1) |' in without
+    assert f"| BM25, title + brand + color + bullets | {wrong} | {right} |" in without
+    assert f"| BGE-M3 | {right} | {wrong} |" in without
 
 
 def test_a_missing_run_names_the_command(tmp_path: Path) -> None:
