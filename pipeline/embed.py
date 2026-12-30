@@ -73,6 +73,18 @@ def spent(folder: Path) -> float:
     return sum(json.loads(line)["usd"] for line in lines)
 
 
+def phase_spent(vectors_dir: Path, name: str) -> float:
+    """The recorded cost in USD of all models that share a budget with this one, with the smoke tests."""
+    is_openai = name == "openai_small"
+    total = 0.0
+    for model in embeddings.MODELS:
+        if (model == "openai_small") == is_openai:
+            total += spent(vectors_dir / model)
+            smoke_path = vectors_dir / model / "smoke.json"
+            total += json.loads(smoke_path.read_text())["usd"] if smoke_path.exists() else 0
+    return total
+
+
 def openai_tokens(texts: Sequence[str]) -> list[list[int]]:
     """The tokens of each text, not cut."""
     import tiktoken
@@ -123,7 +135,7 @@ def modal_embedder(name: str) -> Iterator[Embed]:
     from gpu import embed as gpu
 
     # The app, and with it the container, stops when this block ends, also after an error.
-    with modal.enable_output(), gpu.app.run():
+    with modal.enable_output(), gpu.app.run(name=f"shop-embed-{name}"):
         remote = modal_class(name)
 
         def embed(texts: list[str], instruction: str) -> tuple[np.ndarray, dict[str, object]]:
@@ -157,7 +169,7 @@ def smoke(name: str, data_dir: Path) -> dict[str, object]:
 
     graded = load_products(data_dir, "graded")
     sample = graded.sample(SMOKE_PRODUCTS, seed=SEED, shuffle=True)
-    with modal.enable_output(), gpu.app.run():
+    with modal.enable_output(), gpu.app.run(name=f"shop-embed-{name}"):
         result = modal_class(name).smoke.remote(sample["text"].to_list(), SMOKE_REPEATED)
 
     tokens = np.asarray(result["tokens"])
@@ -234,8 +246,10 @@ def main() -> None:
     usd = estimate_usd(args.model, pl.concat([new_products["text"], new_queries["text"]]), folder)
     if usd is None:
         raise SystemExit("run --smoke first, to know the cost")
-    print(f"estimated cost: ${usd:.2f}, already spent on this model: ${spent(folder):.2f}")
-    if spent(folder) + usd > BUDGET_USD["openai" if is_openai else "modal"]:
+    budget = "openai" if is_openai else "modal"
+    already = phase_spent(folder.parent, args.model)
+    print(f"estimated cost: ${usd:.2f}, already spent on {budget}: ${already:.2f} of ${BUDGET_USD[budget]:.2f}")
+    if already + usd > BUDGET_USD[budget]:
         raise SystemExit("this goes over the budget of the phase")
     if not args.yes:
         print("add --yes to start")

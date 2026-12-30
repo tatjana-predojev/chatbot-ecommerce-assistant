@@ -5,14 +5,16 @@ products have no grade and count as misses. An existing run is read, not searche
 """
 
 import argparse
+from collections.abc import Collection
 from pathlib import Path
 
 import polars as pl
 
 from eval import metrics
-from search import bm25
+from search import bm25, embeddings
 
 DEPTH = 100
+SCHEMA = {"query_id": pl.Int64, "product_id": pl.String, "score": pl.Float64}
 
 
 def search_all(judgments: pl.DataFrame, index: bm25.BM25Index, k: int = DEPTH) -> pl.DataFrame:
@@ -22,13 +24,32 @@ def search_all(judgments: pl.DataFrame, index: bm25.BM25Index, k: int = DEPTH) -
         for query_id, query in queries.iter_rows()
         for product_id, score in index.search(query, k)
     ]
-    schema = {"query_id": pl.Int64, "product_id": pl.String, "score": pl.Float64}
-    return pl.DataFrame(rows, schema=schema, orient="row")
+    return pl.DataFrame(rows, schema=SCHEMA, orient="row")
+
+
+def search_vectors(judgments: pl.DataFrame, folder: Path, product_ids: Collection[str], k: int = DEPTH) -> pl.DataFrame:
+    """Exact search over a model's stored vectors, which must cover exactly the given products."""
+    stored = embeddings.stored_ids(folder / "products")
+    if len(stored) != len(product_ids) or set(stored) != set(product_ids):
+        raise ValueError(f"{folder} has {len(stored):,} products, expected the {len(product_ids):,} of the catalogue")
+    query_ids = judgments["query_id"].unique().sort().to_list()
+    queries = embeddings.load(folder / "queries", [str(query_id) for query_id in query_ids])
+    results = embeddings.search_exact(folder / "products", queries, k)
+    rows = [(q, product_id, score) for q, found in zip(query_ids, results, strict=True) for product_id, score in found]
+    return pl.DataFrame(rows, schema=SCHEMA, orient="row")
+
+
+def search_run(method: str, judgments: pl.DataFrame, data_dir: Path) -> pl.DataFrame:
+    products_path = data_dir / "esci" / "products.parquet"
+    if method in embeddings.MODELS:
+        product_ids = pl.read_parquet(products_path, columns=["product_id"])["product_id"].to_list()
+        return search_vectors(judgments, data_dir / "vectors" / method, product_ids)
+    return search_all(judgments, bm25.load_index(method, products_path, data_dir / "index"))
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--method", required=True, choices=list(bm25.INPUTS))
+    parser.add_argument("--method", required=True, choices=[*bm25.INPUTS, embeddings.BEST_OPEN])
     parser.add_argument("--split", default="dev", choices=["dev"], help="retrieval is only evaluated on dev")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--runs-dir", type=Path, default=Path("runs"))
@@ -39,8 +60,7 @@ def main() -> None:
     if path.exists():
         print(f"using the existing run {path}")
     else:
-        index = bm25.load_index(args.method, args.data_dir / "esci" / "products.parquet", args.data_dir / "index")
-        metrics.write_run(search_all(judgments, index), path)
+        metrics.write_run(search_run(args.method, judgments, args.data_dir), path)
         print(f"wrote {path}")
 
     result = metrics.retrieval_metrics(metrics.read_run(path), judgments)

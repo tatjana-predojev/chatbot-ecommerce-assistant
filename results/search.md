@@ -117,7 +117,27 @@ for the query and count as misses, even if they fit.
 | --- | --- | --- |
 | BM25, title only | 0.220 [0.208, 0.233] | 0.430 [0.415, 0.446] |
 | BM25, title + brand + color + bullets | 0.226 [0.213, 0.238] | 0.456 [0.440, 0.471] |
+| BGE-M3 | 0.228 [0.216, 0.240] | 0.490 [0.475, 0.505] |
 | Highest possible | 0.901 | 1.000 |
+
+| Difference | Recall@10 | Recall@100 |
+| --- | --- | --- |
+| BGE-M3 - BM25, title + brand + color + bullets | +0.003 [-0.009, +0.014] | +0.035 [+0.022, +0.048] |
+
+### Do BM25 and the embeddings find the same products?
+
+The Exact products of all dev queries, by which method has them in its top 100. BM25 searches title, brand, color
+and bullets.
+
+| Found in the top 100 by | Exact products | Share |
+| --- | --- | --- |
+| Both | 5,837 | 31.8% |
+| Only BM25 | 1,909 | 10.4% |
+| Only BGE-M3 | 2,565 | 14.0% |
+| Neither | 8,050 | 43.8% |
+
+Both top 100s together, up to 200 products per query, have a recall of 0.596 [0.581, 0.611]. A hybrid
+of these two lists cannot find more.
 
 <!-- end of tables -->
 

@@ -55,7 +55,8 @@ accurate.
 - `uv run eval/rerank.py --method <random|bm25_title|bm25_full|bge_m3|qwen3_emb|openai_small> --split dev`: score the
   graded products. Add `--segment <home_kitchen|other|unknown>` to report only those queries. The embedding
   models need their vectors and refuse `test` until Step 9 of Phase 2.
-- `uv run eval/retrieve.py --method <bm25_title|bm25_full>`: search all US products (`dev` only).
+- `uv run eval/retrieve.py --method <bm25_title|bm25_full|bge_m3>`: search all US products (`dev` only).
+  `bge_m3` needs the vectors of `--products all` and takes about a minute.
 - `uv run eval/report.py`: write the tables of `results/search.md` from the cached runs. The text outside the
   markers is written by hand.
 

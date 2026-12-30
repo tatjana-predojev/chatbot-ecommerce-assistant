@@ -4,6 +4,7 @@ import numpy as np
 import polars as pl
 import pytest
 
+from eval import retrieve
 from pipeline import embed as pipeline
 from search import embeddings
 
@@ -116,3 +117,34 @@ def test_min_cosine() -> None:
     first = np.array([[1.0, 0.0], [1.0, 1.0]])
     assert pipeline.min_cosine(first, 3 * first) == pytest.approx(1)
     assert pipeline.min_cosine(first, np.array([[1.0, 0.0], [1.0, 0.0]])) == pytest.approx(0.5**0.5)
+
+
+def test_exact_search_equals_a_full_sort(tmp_path: Path) -> None:
+    rng = np.random.default_rng(0)
+    products, queries = rng.normal(size=(50, 8)), rng.normal(size=(6, 8))
+    ids = [f"p{row}" for row in range(50)]
+    for start, stop in ((0, 3), (3, 30), (30, 50)):  # the first part has fewer products than k
+        embeddings.save_part(tmp_path, ids[start:stop], products[start:stop])
+    scores = embeddings.normalise(queries) @ embeddings.normalise(products).T
+    for row, found in enumerate(embeddings.search_exact(tmp_path, queries, k=10)):
+        order = np.argsort(-scores[row])[:10]
+        assert [product_id for product_id, _ in found] == [ids[i] for i in order]
+        assert [score for _, score in found] == pytest.approx(scores[row][order].tolist(), abs=1e-3)
+
+
+def test_search_with_vectors_needs_the_whole_catalogue(tmp_path: Path) -> None:
+    embeddings.save_part(tmp_path / "queries", ["10", "9"], np.array([[1.0, 0.0], [0.0, 1.0]]))
+    embeddings.save_part(tmp_path / "products", ["p1", "p2"], np.array([[1.0, 0.1], [0.1, 1.0]]))
+    judgments = pl.DataFrame({"query_id": [10, 9, 10]})
+    run = retrieve.search_vectors(judgments, tmp_path, ["p2", "p1"], k=1)
+    assert run.select("query_id", "product_id").rows() == [(9, "p2"), (10, "p1")]
+    with pytest.raises(ValueError, match="2 products, expected the 3"):
+        retrieve.search_vectors(judgments, tmp_path, ["p1", "p2", "p3"])
+
+
+def test_budget_counts_all_models_of_the_phase(tmp_path: Path) -> None:
+    for name in embeddings.MODELS:
+        pipeline.embed_missing(TABLE, tmp_path / name / "products", FakeEmbedder())
+    (tmp_path / "bge_m3" / "smoke.json").write_text('{"usd": 0.25}')
+    assert pipeline.phase_spent(tmp_path, "qwen3_emb") == 1.25
+    assert pipeline.phase_spent(tmp_path, "openai_small") == 0.5

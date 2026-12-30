@@ -29,7 +29,7 @@ def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
     dev_good = {"random": set(), "bm25_full": {4}, "bge_m3": {3}, "qwen3_emb": {3, 4}, "openai_small": {3, 4}}
     for method, good in dev_good.items():
         metrics.write_run(run(good, (3, 4)), metrics.rerank_run_path(method, "dev", runs_dir))
-    for method in ("bm25_title", "bm25_full"):
+    for method in ("bm25_title", "bm25_full", "bge_m3"):
         metrics.write_run(run({3, 4}, (3, 4)), metrics.retrieval_run_path(method, "dev", runs_dir))
     return judgments, segments
 
@@ -57,6 +57,23 @@ def test_table_numbers(tmp_path: Path) -> None:
     assert '| Method | With "without" (1) |' in without
     assert f"| BM25, title + brand + color + bullets | {wrong} | {right} |" in without
     assert f"| BGE-M3 | {right} | {wrong} |" in without
+
+
+def test_overlap_by_hand() -> None:
+    judgments = pl.DataFrame(
+        {
+            "query_id": [1, 1, 1, 1, 1, 2],
+            "product_id": ["a", "b", "c", "d", "x", "a"],
+            "label": ["E", "E", "E", "E", "S", "E"],
+        }
+    )
+    # Both find 1a. Only the first finds 1b, only the second finds 1c and 2a, neither finds 1d.
+    first = pl.DataFrame({"query_id": [1, 1, 1], "product_id": ["a", "b", "x"], "score": [3.0, 2.0, 1.0]})
+    second = pl.DataFrame({"query_id": [1, 1, 2], "product_id": ["c", "a", "a"], "score": [0.9, 0.8, 0.7]})
+    counts = report.overlap_counts(first, second, judgments)
+    assert counts == {"both": 1, "first": 1, "second": 2, "neither": 1}
+    assert "| Only B | 2 | 40.0% |" in report.overlap_table(counts, "A", "B")
+    assert report.union_recall(first, second, judgments).to_list() == [0.75, 1.0]
 
 
 def test_a_missing_run_names_the_command(tmp_path: Path) -> None:
