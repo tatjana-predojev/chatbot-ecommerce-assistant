@@ -48,6 +48,10 @@ accurate.
 - `uv run pipeline/reviews.py`: stream the reviews (32 GB, not stored) and write `data/products/reviews.parquet`.
   Continues after an interruption.
 - `uv run pipeline/catalogue.py`: build the demo catalogue in `data/catalogue/` and write `results/data.md`.
+- `uv run pipeline/embed.py --model <bge_m3|qwen3_emb|openai_small> --products <graded|all>`: embed the
+  products and all `dev` and `test` queries into `data/vectors/<model>/`. Shows the missing rows and the cost;
+  `--yes` starts the paid job (Modal or OpenAI). Continues after an interruption. `--smoke` measures an open
+  model on 2,000 products first (paid, a few cents).
 - `uv run eval/rerank.py --method <random|bm25_title|bm25_full> --split dev`: score the graded products. Add
   `--segment <home_kitchen|other|unknown>` to report only those queries.
 - `uv run eval/retrieve.py --method <bm25_title|bm25_full>`: search all US products (`dev` only).

@@ -6,8 +6,12 @@ readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "bm25s>=0.3.17",
+    "modal>=1.7.1",
     "numpy>=2.5.5",
+    "openai>=3.76.1",
     "polars>=2.2.0",
+    "python-dotenv>=1.2.5",
+    "tiktoken>=0.14.0",
 ]
 
 # Installed as a package so that scripts can import from each other's folders.
@@ -16,7 +20,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["pipeline", "search", "eval"]
+packages = ["pipeline", "search", "eval", "gpu"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
