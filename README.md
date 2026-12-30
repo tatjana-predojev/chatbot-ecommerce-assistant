@@ -57,6 +57,17 @@ Add `--segment home_kitchen` to `eval/rerank.py` to report only the home and kit
 
 The first run of a BM25 method builds its index, which takes up to two minutes and 7 GB of memory.
 
+To embed the products graded in `dev` or `test`, and their queries (`bge_m3`, `qwen3_emb` or `openai_small`):
+
+```bash
+uv run pipeline/embed.py --model bge_m3 --smoke   # measure speed and cost on a GPU, a few cents
+uv run pipeline/embed.py --model bge_m3           # show what is missing and the expected cost
+uv run pipeline/embed.py --model bge_m3 --yes     # start the paid job
+```
+
+The open models run on [Modal](https://modal.com) and need `uv run modal setup` once. The OpenAI model has no
+smoke test and needs `OPENAI_API_KEY` in a `.env` file.
+
 ## Data sources
 
 | Dataset | Used for | Licence |
