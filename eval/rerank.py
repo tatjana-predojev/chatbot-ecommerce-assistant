@@ -11,8 +11,10 @@ import numpy as np
 import polars as pl
 
 from eval import hybrid, metrics
-from search import bm25, embeddings
+from search import bm25, embeddings, rerankers
 
+# These wait for the final numbers of Phase 2 before they score test.
+DEV_ONLY = (*embeddings.MODELS, hybrid.METHOD, *rerankers.RERANKERS)
 # Takes the judgments and returns a run.
 Scorer = Callable[[pl.DataFrame], pl.DataFrame]
 
@@ -53,6 +55,8 @@ def get_scorer(method: str, split: str, data_dir: Path, runs_dir: Path) -> Score
         return lambda _: hybrid.rerank_run(split, runs_dir)
     if method in embeddings.MODELS:
         return lambda judgments: score_with_vectors(judgments, data_dir / "vectors" / method)
+    if method in rerankers.RERANKERS:
+        return lambda judgments: rerankers.load(judgments, rerankers.folder(method, runs_dir))
     return lambda judgments: score_with_index(
         judgments, bm25.load_index(method, data_dir / "esci" / "products.parquet", data_dir / "index")
     )
@@ -80,14 +84,14 @@ def filter_segment(result: pl.DataFrame, segments: pl.DataFrame, segment: str) -
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--method", required=True, choices=["random", *bm25.INPUTS, *embeddings.MODELS, hybrid.METHOD])
+    parser.add_argument("--method", required=True, choices=["random", *bm25.INPUTS, *DEV_ONLY])
     parser.add_argument("--split", required=True, choices=["train", "dev", "test"])
     parser.add_argument("--segment", choices=["home_kitchen", "other", "unknown"], help="report only these queries")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--runs-dir", type=Path, default=Path("runs"))
     args = parser.parse_args()
-    if args.method in (*embeddings.MODELS, hybrid.METHOD) and args.split != "dev":
-        parser.error("embeddings and hybrid are scored on dev only: test waits for the final numbers, train has no vectors")
+    if args.method in DEV_ONLY and args.split != "dev":
+        parser.error("this method is scored on dev only: test waits for the final numbers")
 
     judgments = pl.read_parquet(args.data_dir / "esci" / "judgments.parquet").filter(pl.col("split") == args.split)
     path = metrics.rerank_run_path(args.method, args.split, args.runs_dir)

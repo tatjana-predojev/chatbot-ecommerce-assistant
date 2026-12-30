@@ -4,7 +4,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from eval import metrics, report
+from eval import latency, metrics, report
 
 
 def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
@@ -28,10 +28,16 @@ def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
     # On dev, bm25_full is right for query 4 only, which does not have the word "without".
     # The embedding models: bge_m3 is right for query 3 only, the others for both.
     dev_good = {"random": set(), "bm25_full": {4}, "bge_m3": {3}, "qwen3_emb": {3, 4}, "openai_small": {3, 4}, "hybrid": {3, 4}}
+    dev_good |= {"bge_rerank": {4}, "qwen3_rerank": {3, 4}}
     for method, good in dev_good.items():
         metrics.write_run(run(good, (3, 4)), metrics.rerank_run_path(method, "dev", runs_dir))
-    for method in ("bm25_title", "bm25_full", "bge_m3", "hybrid"):
+    for method in ("bm25_title", "bm25_full", "bge_m3", "hybrid", "bge_rerank", "qwen3_rerank"):
         metrics.write_run(run({3, 4}, (3, 4)), metrics.retrieval_run_path(method, "dev", runs_dir))
+    for method in ("bge_rerank", "qwen3_rerank"):
+        for device, seconds in (("l4", 0.5), ("cpu", 20.0)):
+            path = latency.result_path(method, device, runs_dir)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps({"median_ms": 1000 * seconds, "p95_ms": 1500 * seconds}))
     row = {"found": 0.961, "median_ms": 3.21, "p95_ms": 5.0}
     result = {
         "products": 1234,
@@ -60,6 +66,8 @@ def test_table_numbers(tmp_path: Path) -> None:
     assert "| 128 (chosen) | 96.1% | 3.2 ms | 5.0 ms |" in dev
     assert "| BGE-M3 alone | 0.815 | 0.815 | 1.000 | 1.000 |" in dev
 
+    assert "| bge-reranker-v2-m3 | 0.50 s | 0.75 s | 20.00 s | 30.00 s |" in dev
+
     dev_every, rest = dev.split("### The 1 home and kitchen dev queries")
     dev_home, without = rest.split('### Queries with "without"')
     assert "| Qwen3-Embedding-0.6B | 1.000 [1.000, 1.000] |" in dev_every
@@ -87,6 +95,13 @@ def test_overlap_by_hand() -> None:
     assert counts == {"both": 1, "first": 1, "second": 2, "neither": 1}
     assert "| Only B | 2 | 40.0% |" in report.overlap_table(counts, "A", "B")
     assert report.union_recall(first, second, judgments).to_list() == [0.75, 1.0]
+
+
+def test_best_order_of_the_top_by_hand() -> None:
+    judgments = pl.DataFrame({"query_id": [1, 1, 1], "product_id": ["a", "b", "c"], "label": ["E", "E", "S"]})
+    candidates = pl.DataFrame({"query_id": [1, 1, 1], "product_id": ["x", "a", "b"], "score": [3.0, 2.0, 1.0]})
+    assert report.best_reranked(candidates, judgments, depth=2).to_list() == [0.5]
+    assert report.best_reranked(candidates, judgments, depth=3).to_list() == [1.0]
 
 
 def test_a_missing_run_names_the_command(tmp_path: Path) -> None:

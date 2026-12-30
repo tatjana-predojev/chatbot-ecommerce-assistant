@@ -6,7 +6,7 @@ import polars as pl
 import pytest
 
 from eval import rerank
-from search import embeddings
+from search import embeddings, rerankers
 
 JUDGMENTS = pl.DataFrame({"query_id": [7, 7, 8, 7], "product_id": ["p1", "p2", "p1", "p3"]})
 
@@ -32,8 +32,8 @@ def test_a_missing_vector_is_an_error(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize("split", ["test", "train"])
-@pytest.mark.parametrize("method", [*embeddings.MODELS, "hybrid"])
-def test_embeddings_and_hybrid_are_scored_on_dev_only(
+@pytest.mark.parametrize("method", [*embeddings.MODELS, "hybrid", *rerankers.RERANKERS])
+def test_new_methods_are_scored_on_dev_only(
     method: str, split: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     monkeypatch.setattr(sys, "argv", ["rerank.py", "--method", method, "--split", split])

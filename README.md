@@ -7,8 +7,8 @@ retrieval-augmented generation (RAG) over product specifications and reviews.
 ## Status
 
 Phase 1 is finished: the data and a BM25 keyword search baseline ([spec](docs/phase1.md)). Phase 2, semantic search
-and ranking, is in progress ([spec](docs/phase2.md)): three embedding models and hybrid search are
-compared, and BGE-M3 is the chosen embedding model.
+and ranking, is in progress ([spec](docs/phase2.md)): three embedding models, hybrid search and
+two rerankers are compared, and BGE-M3 is the chosen embedding model.
 The chatbot does not exist yet.
 
 ## Results so far
@@ -33,6 +33,11 @@ reach 0.596.
 Hybrid search merges both rankings. It finds more relevant products in the whole catalogue than BGE-M3 alone (recall in
 the top 100 is 0.536 against 0.490), but it sorts the graded products worse (nDCG@10 is 0.721 against 0.737). It is
 therefore useful for finding candidates, which a reranker can then sort.
+
+Rerankers, which read the query and the product together, sort best. On the development queries, nDCG@10 is 0.764 for
+bge-reranker-v2-m3 and 0.758 for Qwen3-Reranker-0.6B, both without training on this data. Sorting the top 50 of hybrid
+search with bge-reranker-v2-m3 raises the recall in the top 10 from 0.271 to 0.320. It takes 0.22 seconds per query on
+an Nvidia L4, but about 50 seconds on a laptop CPU, so a reranker of this size needs a GPU.
 
 In Qdrant, hybrid search over all 1.2 million products takes 11 ms per query on a laptop (median, without the embedding
 of the query) and has the same recall as the exact calculation. Its approximate vector search finds 96% of the exact
@@ -65,7 +70,7 @@ alone:
 | `pipeline/catalogue.py` | none | the demo catalogue and `results/data.md` |
 
 To evaluate a search method (`random`, `bm25_title` or `bm25_full`; `eval/rerank.py` also takes the embedding
-models below, on `dev` only, and `eval/retrieve.py` takes `bge_m3`; both take `hybrid`):
+models below, on `dev` only, and `eval/retrieve.py` takes `bge_m3`; both take `hybrid` and the rerankers):
 
 ```bash
 uv run eval/rerank.py --method bm25_full --split dev   # sort the graded products of each query
@@ -90,6 +95,18 @@ this takes about an hour, $1.40 in total and 2.4 GB of disk space.
 
 The open models run on [Modal](https://modal.com) and need `uv run modal setup` once. The OpenAI model has no
 smoke test and needs `OPENAI_API_KEY` in a `.env` file.
+
+To score products with a reranker (`bge_rerank` or `qwen3_rerank`), also on Modal:
+
+```bash
+uv run pipeline/rerank.py --model bge_rerank --smoke                 # check the model and measure its speed
+uv run pipeline/rerank.py --model bge_rerank --pairs graded --yes    # the graded products of the dev queries
+uv run pipeline/rerank.py --model bge_rerank --pairs top50 --yes     # the 50 best products of hybrid search
+uv run eval/latency.py --model bge_rerank --device l4 --yes          # the time for 50 products
+```
+
+Both models together cost about $0.90. The time on a laptop CPU needs PyTorch, which is not installed by default:
+`uv run --group cpu eval/latency.py --model bge_rerank --device cpu`.
 
 To search with [Qdrant](https://qdrant.tech), you need Docker and the BGE-M3 vectors of all products:
 

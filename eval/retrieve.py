@@ -11,9 +11,10 @@ from pathlib import Path
 import polars as pl
 
 from eval import hybrid, metrics
-from search import bm25, embeddings
+from search import bm25, embeddings, rerankers
 
 DEPTH = hybrid.DEPTH
+RERANK_DEPTH = 50  # products of hybrid search that a reranker sorts
 SCHEMA = {"query_id": pl.Int64, "product_id": pl.String, "score": pl.Float64}
 
 
@@ -39,9 +40,19 @@ def search_vectors(judgments: pl.DataFrame, folder: Path, product_ids: Collectio
     return pl.DataFrame(rows, schema=SCHEMA, orient="row")
 
 
+def rerank_hybrid(method: str, split: str, runs_dir: Path) -> pl.DataFrame:
+    """The results of hybrid search, with the first 50 sorted by a reranker."""
+    candidates = metrics.rank(hybrid.retrieval_run(split, runs_dir))
+    top = candidates.group_by("query_id", maintain_order=True).head(RERANK_DEPTH)
+    scores = rerankers.load(top, rerankers.folder(method, runs_dir))
+    return rerankers.rerank_top(candidates, scores, RERANK_DEPTH)
+
+
 def search_run(method: str, judgments: pl.DataFrame, split: str, data_dir: Path, runs_dir: Path) -> pl.DataFrame:
     if method == hybrid.METHOD:
         return hybrid.retrieval_run(split, runs_dir)
+    if method in rerankers.RERANKERS:
+        return rerank_hybrid(method, split, runs_dir)
     products_path = data_dir / "esci" / "products.parquet"
     if method in embeddings.MODELS:
         product_ids = pl.read_parquet(products_path, columns=["product_id"])["product_id"].to_list()
@@ -51,7 +62,7 @@ def search_run(method: str, judgments: pl.DataFrame, split: str, data_dir: Path,
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--method", required=True, choices=[*bm25.INPUTS, embeddings.BEST_OPEN, hybrid.METHOD])
+    parser.add_argument("--method", required=True, choices=[*bm25.INPUTS, embeddings.BEST_OPEN, hybrid.METHOD, *rerankers.RERANKERS])
     parser.add_argument("--split", default="dev", choices=["dev"], help="retrieval is only evaluated on dev")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--runs-dir", type=Path, default=Path("runs"))
