@@ -34,6 +34,10 @@ Hybrid search merges both rankings. It finds more relevant products in the whole
 the top 100 is 0.536 against 0.490), but it sorts the graded products worse (nDCG@10 is 0.721 against 0.737). It is
 therefore useful for finding candidates, which a reranker can then sort.
 
+In Qdrant, hybrid search over all 1.2 million products takes 11 ms per query on a laptop (median, without the embedding
+of the query) and has the same recall as the exact calculation. Its approximate vector search finds 96% of the exact
+top 10.
+
 ## Setup
 
 You need [uv](https://docs.astral.sh/uv/), which installs Python 3.12 if it is missing.
@@ -86,6 +90,14 @@ this takes about an hour, $1.40 in total and 2.4 GB of disk space.
 
 The open models run on [Modal](https://modal.com) and need `uv run modal setup` once. The OpenAI model has no
 smoke test and needs `OPENAI_API_KEY` in a `.env` file.
+
+To search with [Qdrant](https://qdrant.tech), you need Docker and the BGE-M3 vectors of all products:
+
+```bash
+docker compose up -d           # start Qdrant, which stores its data in data/qdrant/
+uv run pipeline/index.py       # load the demo catalogue and all products, about 8 minutes and 5 GB of disk space
+uv run eval/qdrant.py          # compare it with exact search and measure its speed
+```
 
 ## Data sources
 

@@ -170,6 +170,23 @@ too good on the queries it was chosen on.
 On the graded products, both methods rank the same list. There, a higher weight in this formula makes the order of
 BGE-M3 count less, not more, because its scores fall more slowly from rank to rank.
 
+## Approximate search in Qdrant, `dev`
+
+Qdrant does not compare a query with every product. It follows a graph, and `hnsw_ef` sets how many candidates it
+keeps on the way. The table shows how many of the exact ten best products of BGE-M3 it finds among
+1,215,854 products, and the time per search on a laptop, one search at a time, without the embedding of
+the query. The smallest value that finds at least 95% is chosen.
+
+| hnsw_ef | Share of the exact top 10 | Median | 95th percentile |
+| --- | --- | --- | --- |
+| 64 | 87.6% | 3.8 ms | 4.9 ms |
+| 128 | 92.6% | 4.5 ms | 6.5 ms |
+| 256 (chosen) | 95.8% | 5.7 ms | 10.4 ms |
+
+Hybrid search in Qdrant with this value has a Recall@10 of 0.270 and a Recall@100 of
+0.536, with a median of 11.0 ms and a 95th percentile of 13.7 ms
+for 100 products.
+
 <!-- end of tables -->
 
 ## Where BM25 fails

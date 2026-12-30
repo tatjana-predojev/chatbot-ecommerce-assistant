@@ -58,6 +58,11 @@ accurate.
 - `uv run eval/retrieve.py --method <bm25_title|bm25_full|bge_m3|hybrid>`: search all US products (`dev` only).
   `bge_m3` needs the vectors of `--products all` and takes about a minute. `hybrid` needs the runs of `bm25_full` and
   `bge_m3`.
+- `docker compose up -d`: start Qdrant on `localhost:6333`, with its storage in `data/qdrant/`. `docker compose stop`
+  stops it. Tests that need Qdrant are skipped if it is not running.
+- `uv run pipeline/index.py`: load the collections `catalogue` and `all_products` into Qdrant (about 8 minutes).
+  Skips finished ones and continues after an interruption. Needs the BGE-M3 vectors of `--products all`.
+- `uv run eval/qdrant.py`: measure Qdrant's accuracy and speed on `dev` and save them to `runs/qdrant_dev.json`.
 - `uv run eval/report.py`: write the tables of `results/search.md` from the cached runs. The text outside the
   markers is written by hand.
 
