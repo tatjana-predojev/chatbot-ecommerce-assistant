@@ -18,6 +18,7 @@ import numpy as np
 import polars as pl
 
 from eval.metrics import SEED
+from pipeline import costs
 from search import embeddings, text
 
 PART_SIZE = 10_000
@@ -25,7 +26,6 @@ SMOKE_PRODUCTS = 2_000
 SMOKE_REPEATED = 100
 OPENAI_BATCH = 1_000  # texts per request: at most 256,000 tokens, below the limit of 300,000
 OPENAI_USD_PER_TOKEN = 0.02 / 1e6
-BUDGET_USD = {"openai": 1.0, "modal": 6.0}
 
 # Takes texts and an instruction. Returns their vectors and a record of the seconds, cost and versions.
 Embed = Callable[[list[str], str], tuple[np.ndarray, dict[str, object]]]
@@ -65,24 +65,6 @@ def embed_missing(
         with (folder / "jobs.jsonl").open("a") as file:
             file.write(json.dumps(record) + "\n")
         print(f"{folder.name}: {min(number * part_size, todo.height):,} of {todo.height:,}", flush=True)
-
-
-def spent(folder: Path) -> float:
-    """The recorded cost in USD of all vectors of a model."""
-    lines = [line for path in folder.glob("*/jobs.jsonl") for line in path.read_text().splitlines()]
-    return sum(json.loads(line)["usd"] for line in lines)
-
-
-def phase_spent(vectors_dir: Path, name: str) -> float:
-    """The recorded cost in USD of all models that share a budget with this one, with the smoke tests."""
-    is_openai = name == "openai_small"
-    total = 0.0
-    for model in embeddings.MODELS:
-        if (model == "openai_small") == is_openai:
-            total += spent(vectors_dir / model)
-            smoke_path = vectors_dir / model / "smoke.json"
-            total += json.loads(smoke_path.read_text())["usd"] if smoke_path.exists() else 0
-    return total
 
 
 def openai_tokens(texts: Sequence[str]) -> list[list[int]]:
@@ -219,6 +201,7 @@ def main() -> None:
     parser.add_argument("--smoke", action="store_true", help="measure an open model on 2,000 products and stop")
     parser.add_argument("--yes", action="store_true", help="start the paid job")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
+    parser.add_argument("--runs-dir", type=Path, default=Path("runs"), help="to count the cost of the rerankers")
     args = parser.parse_args()
     folder: Path = args.data_dir / "vectors" / args.model
     is_openai = args.model == "openai_small"
@@ -246,11 +229,10 @@ def main() -> None:
     usd = estimate_usd(args.model, pl.concat([new_products["text"], new_queries["text"]]), folder)
     if usd is None:
         raise SystemExit("run --smoke first, to know the cost")
-    budget = "openai" if is_openai else "modal"
-    already = phase_spent(folder.parent, args.model)
-    print(f"estimated cost: ${usd:.2f}, already spent on {budget}: ${already:.2f} of ${BUDGET_USD[budget]:.2f}")
-    if already + usd > BUDGET_USD[budget]:
-        raise SystemExit("this goes over the budget of the phase")
+    if is_openai:
+        costs.check_budget("openai", costs.openai_spent(args.data_dir), usd)
+    else:
+        costs.check_budget("modal", costs.modal_spent(args.data_dir, args.runs_dir), usd)
     if not args.yes:
         print("add --yes to start")
         return
@@ -259,7 +241,7 @@ def main() -> None:
     with (openai_embedder if is_openai else modal_embedder)(args.model) as embed:
         embed_missing(queries, folder / "queries", embed, instruction)
         embed_missing(products, folder / "products", embed)
-    print(f"spent on this model: ${spent(folder):.2f}")
+    print(f"spent on this model: ${costs.spent(folder):.2f}")
 
 
 if __name__ == "__main__":

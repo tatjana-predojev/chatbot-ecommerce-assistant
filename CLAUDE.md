@@ -52,12 +52,18 @@ accurate.
   products and all `dev` and `test` queries into `data/vectors/<model>/`. Shows the missing rows and the cost;
   `--yes` starts the paid job (Modal or OpenAI). Continues after an interruption. `--smoke` measures an open
   model on 2,000 products first (paid, a few cents).
-- `uv run eval/rerank.py --method <random|bm25_title|bm25_full|bge_m3|qwen3_emb|openai_small|hybrid> --split dev`:
+- `uv run eval/rerank.py --method <random|bm25_title|bm25_full|bge_m3|qwen3_emb|openai_small|hybrid|bge_rerank|qwen3_rerank> --split dev`:
   score the graded products. Add `--segment <home_kitchen|other|unknown>` to report only those queries. The embedding
-  models need their vectors, `hybrid` needs the runs of `bm25_full` and `bge_m3`, and they refuse `test` until Step 9 of Phase 2.
-- `uv run eval/retrieve.py --method <bm25_title|bm25_full|bge_m3|hybrid>`: search all US products (`dev` only).
+  models need their vectors, `hybrid` needs the runs of `bm25_full` and `bge_m3`, the rerankers need their scores from
+  `pipeline/rerank.py`, and they all refuse `test` until Step 9 of Phase 2.
+- `uv run eval/retrieve.py --method <bm25_title|bm25_full|bge_m3|hybrid|bge_rerank|qwen3_rerank>`: search all US products (`dev` only).
   `bge_m3` needs the vectors of `--products all` and takes about a minute. `hybrid` needs the runs of `bm25_full` and
-  `bge_m3`.
+  `bge_m3`. The rerankers sort the top 50 of `hybrid` and need the scores of `--pairs top50`.
+- `uv run pipeline/rerank.py --model <bge_rerank|qwen3_rerank> --pairs <graded|top50>`: score pairs of a `dev` query and
+  a product into `runs/rerankers/<model>/`. Works like `pipeline/embed.py`: shows the cost, `--yes` starts the paid
+  Modal job, `--smoke` checks and measures the model first.
+- `uv run eval/latency.py --model <name> --device l4 --yes`: time to rerank 50 products (paid, a few cents). On the laptop:
+  `uv run --group cpu eval/latency.py --model <name> --device cpu` (downloads the model, 9 to 20 minutes at full load).
 - `docker compose up -d`: start Qdrant on `localhost:6333`, with its storage in `data/qdrant/`. `docker compose stop`
   stops it. Tests that need Qdrant are skipped if it is not running.
 - `uv run pipeline/index.py`: load the collections `catalogue` and `all_products` into Qdrant (about 8 minutes).

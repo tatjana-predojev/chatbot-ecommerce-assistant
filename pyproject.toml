@@ -31,3 +31,17 @@ dev = [
     "pytest>=9.2.0",
     "scikit-learn>=1.10.0",
 ]
+# Only for `eval/latency.py --device cpu`. The versions are those in `gpu/rerank.py`.
+cpu = [
+    "sentence-transformers==6.3.0",
+    "torch==2.16.0",
+    "transformers==5.27.1",
+]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }

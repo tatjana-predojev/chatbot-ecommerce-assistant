@@ -5,6 +5,7 @@ import polars as pl
 import pytest
 
 from eval import retrieve
+from pipeline import costs
 from pipeline import embed as pipeline
 from search import embeddings
 
@@ -61,7 +62,7 @@ def test_interrupted_run_continues_with_the_missing_rows(tmp_path: Path) -> None
 def test_cost_is_added_up(tmp_path: Path) -> None:
     pipeline.embed_missing(TABLE, tmp_path / "products", FakeEmbedder(), part_size=2)
     pipeline.embed_missing(TABLE, tmp_path / "queries", FakeEmbedder())
-    assert pipeline.spent(tmp_path) == 2.0
+    assert costs.spent(tmp_path) == 2.0
 
 
 def test_load_rejects_unknown_ids(tmp_path: Path) -> None:
@@ -140,11 +141,3 @@ def test_search_with_vectors_needs_the_whole_catalogue(tmp_path: Path) -> None:
     assert run.select("query_id", "product_id").rows() == [(9, "p2"), (10, "p1")]
     with pytest.raises(ValueError, match="2 products, expected the 3"):
         retrieve.search_vectors(judgments, tmp_path, ["p1", "p2", "p3"])
-
-
-def test_budget_counts_all_models_of_the_phase(tmp_path: Path) -> None:
-    for name in embeddings.MODELS:
-        pipeline.embed_missing(TABLE, tmp_path / name / "products", FakeEmbedder())
-    (tmp_path / "bge_m3" / "smoke.json").write_text('{"usd": 0.25}')
-    assert pipeline.phase_spent(tmp_path, "qwen3_emb") == 1.25
-    assert pipeline.phase_spent(tmp_path, "openai_small") == 0.5

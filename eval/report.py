@@ -11,10 +11,10 @@ from pathlib import Path
 
 import polars as pl
 
-from eval import hybrid, metrics, qdrant
+from eval import hybrid, latency, metrics, qdrant
 from eval.rerank import filter_segment
-from eval.retrieve import DEPTH
-from search import fusion
+from eval.retrieve import DEPTH, RERANK_DEPTH
+from search import fusion, rerankers
 
 # Method -> name in the tables. New methods are added here.
 RERANK_METHODS = {
@@ -29,6 +29,8 @@ DEV_METHODS = {
     "qwen3_emb": "Qwen3-Embedding-0.6B",
     "openai_small": "OpenAI text-embedding-3-small",
     "hybrid": "Hybrid, BM25 + BGE-M3",
+    "bge_rerank": "bge-reranker-v2-m3",
+    "qwen3_rerank": "Qwen3-Reranker-0.6B",
 }
 # The paired differences shown on dev: first method minus second method.
 DEV_PAIRS = [
@@ -40,14 +42,27 @@ DEV_PAIRS = [
     ("openai_small", "qwen3_emb"),
     ("hybrid", "bm25_full"),
     ("hybrid", "bge_m3"),
+    ("bge_rerank", "bm25_full"),
+    ("bge_rerank", "bge_m3"),
+    ("qwen3_rerank", "bm25_full"),
+    ("qwen3_rerank", "bge_m3"),
+    ("qwen3_rerank", "bge_rerank"),
 ]
 RETRIEVAL_METHODS = {
     "bm25_title": RERANK_METHODS["bm25_title"],
     "bm25_full": RERANK_METHODS["bm25_full"],
     "bge_m3": DEV_METHODS["bge_m3"],
     "hybrid": DEV_METHODS["hybrid"],
+    **{name: f"Hybrid, top {RERANK_DEPTH} sorted by {DEV_METHODS[name]}" for name in rerankers.RERANKERS},
 }
-RETRIEVAL_PAIRS = [("bge_m3", "bm25_full"), ("hybrid", "bge_m3")]
+RETRIEVAL_PAIRS = [
+    ("bge_m3", "bm25_full"),
+    ("hybrid", "bge_m3"),
+    ("bge_rerank", "hybrid"),
+    ("qwen3_rerank", "hybrid"),
+    ("qwen3_rerank", "bge_rerank"),
+]
+DEVICES = {"l4": "Nvidia L4", "cpu": "Laptop CPU"}
 BASELINE = "bm25_title"
 CHOSEN = "bm25_full"  # the BM25 input chosen on dev, used to compare groups of queries
 RERANK_METRICS = {"ndcg": "nDCG", "ndcg@10": "nDCG@10", "mrr": "MRR"}
@@ -100,6 +115,21 @@ def pair_table(
         for a, b in pairs
     ]
     return table(["Difference", *columns.values()], rows)
+
+
+def latency_table(runs_dir: Path) -> str:
+    rows = []
+    for name in rerankers.RERANKERS:
+        row = [DEV_METHODS[name]]
+        for device in DEVICES:
+            path = latency.result_path(name, device, runs_dir)
+            if not path.exists():
+                raise SystemExit(f"{path} does not exist. Create it with eval/latency.py --model {name} --device {device}.")
+            result = json.loads(path.read_text())
+            row += [f"{result[key] / 1000:.2f} s" for key in ("median_ms", "p95_ms")]
+        rows.append(row)
+    header = [f"{device}, {value}" for device in DEVICES.values() for value in ("median", "95th percentile")]
+    return table(["Reranker", *header], rows)
 
 
 def without_table(results: dict[str, pl.DataFrame], judgments: pl.DataFrame) -> str:
@@ -192,6 +222,14 @@ def union_recall(first: pl.DataFrame, second: pl.DataFrame, judgments: pl.DataFr
     return metrics.retrieval_metrics(found, judgments, ks=(2 * DEPTH,))[f"recall@{2 * DEPTH}"]
 
 
+def best_reranked(candidates: pl.DataFrame, judgments: pl.DataFrame, depth: int = RERANK_DEPTH) -> pl.Series:
+    """Recall@10 per query if the first `depth` candidates were sorted perfectly."""
+    top = metrics.rank(candidates).group_by("query_id", maintain_order=True).head(depth)
+    exact = judgments.filter(pl.col("label") == "E")
+    found = top.join(exact, on=rerankers.KEY, how="semi")
+    return metrics.retrieval_metrics(found, judgments, ks=(10,))["recall@10"]
+
+
 def group_table(groups: dict[str, tuple[pl.DataFrame, pl.DataFrame]], method: str) -> str:
     """nDCG@10 of a method and of a random order, for each group of queries."""
     rows = []
@@ -238,6 +276,7 @@ def build_tables(judgments: pl.DataFrame, segments: pl.DataFrame, runs_dir: Path
     recall = {method: metrics.retrieval_metrics(run, dev) for method, run in found.items()}
     overlap = overlap_counts(found[CHOSEN], found["bge_m3"], dev)
     union = union_recall(found[CHOSEN], found["bge_m3"], dev)
+    highest_reranked = best_reranked(found["hybrid"], dev)
     perfect = metrics.retrieval_metrics(dev.select("query_id", "product_id", score="gain"), dev)
     highest = ["Highest possible", *(f"{perfect[c].mean():.3f}" for c in RECALL_METRICS)]
 
@@ -285,6 +324,14 @@ These numbers are used to choose between methods. The final numbers are those on
 
 {without_table(dev_results, dev)}
 
+### Time to rerank 50 products for one query
+
+Random dev queries with their 50 best products of hybrid search, one query at a time, after a warm-up, without
+network time: {latency.QUERIES["l4"]} queries on the L4, but only {latency.QUERIES["cpu"]} on the laptop, because it is so slow. Its 95th percentile
+is therefore rough.
+
+{latency_table(runs_dir)}
+
 ## Searching all US products, `dev`
 
 A rough guide only, and not comparable with the tables above. Most of the 1.2 million products have no grade
@@ -294,6 +341,9 @@ for the query and count as misses, even if they fit.
 | {" | ".join(highest)} |
 
 {pair_table(recall, RETRIEVAL_PAIRS, RECALL_METRICS)}
+
+A reranker only changes the order inside the top {RERANK_DEPTH}, so it cannot change Recall@100. Its Recall@10 cannot be higher
+than {highest_reranked.mean():.3f}, which a perfect order of these {RERANK_DEPTH} products would reach.
 
 ### Do BM25 and the embeddings find the same products?
 
