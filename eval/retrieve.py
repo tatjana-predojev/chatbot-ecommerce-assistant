@@ -10,10 +10,10 @@ from pathlib import Path
 
 import polars as pl
 
-from eval import metrics
+from eval import hybrid, metrics
 from search import bm25, embeddings
 
-DEPTH = 100
+DEPTH = hybrid.DEPTH
 SCHEMA = {"query_id": pl.Int64, "product_id": pl.String, "score": pl.Float64}
 
 
@@ -39,7 +39,9 @@ def search_vectors(judgments: pl.DataFrame, folder: Path, product_ids: Collectio
     return pl.DataFrame(rows, schema=SCHEMA, orient="row")
 
 
-def search_run(method: str, judgments: pl.DataFrame, data_dir: Path) -> pl.DataFrame:
+def search_run(method: str, judgments: pl.DataFrame, split: str, data_dir: Path, runs_dir: Path) -> pl.DataFrame:
+    if method == hybrid.METHOD:
+        return hybrid.retrieval_run(split, runs_dir)
     products_path = data_dir / "esci" / "products.parquet"
     if method in embeddings.MODELS:
         product_ids = pl.read_parquet(products_path, columns=["product_id"])["product_id"].to_list()
@@ -49,7 +51,7 @@ def search_run(method: str, judgments: pl.DataFrame, data_dir: Path) -> pl.DataF
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--method", required=True, choices=[*bm25.INPUTS, embeddings.BEST_OPEN])
+    parser.add_argument("--method", required=True, choices=[*bm25.INPUTS, embeddings.BEST_OPEN, hybrid.METHOD])
     parser.add_argument("--split", default="dev", choices=["dev"], help="retrieval is only evaluated on dev")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--runs-dir", type=Path, default=Path("runs"))
@@ -60,7 +62,7 @@ def main() -> None:
     if path.exists():
         print(f"using the existing run {path}")
     else:
-        metrics.write_run(search_run(args.method, judgments, args.data_dir), path)
+        metrics.write_run(search_run(args.method, judgments, args.split, args.data_dir, args.runs_dir), path)
         print(f"wrote {path}")
 
     result = metrics.retrieval_metrics(metrics.read_run(path), judgments)

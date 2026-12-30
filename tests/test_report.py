@@ -26,10 +26,10 @@ def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
         metrics.write_run(run(good, (1, 2)), metrics.rerank_run_path(method, "test", runs_dir))
     # On dev, bm25_full is right for query 4 only, which does not have the word "without".
     # The embedding models: bge_m3 is right for query 3 only, the others for both.
-    dev_good = {"random": set(), "bm25_full": {4}, "bge_m3": {3}, "qwen3_emb": {3, 4}, "openai_small": {3, 4}}
+    dev_good = {"random": set(), "bm25_full": {4}, "bge_m3": {3}, "qwen3_emb": {3, 4}, "openai_small": {3, 4}, "hybrid": {3, 4}}
     for method, good in dev_good.items():
         metrics.write_run(run(good, (3, 4)), metrics.rerank_run_path(method, "dev", runs_dir))
-    for method in ("bm25_title", "bm25_full", "bge_m3"):
+    for method in ("bm25_title", "bm25_full", "bge_m3", "hybrid"):
         metrics.write_run(run({3, 4}, (3, 4)), metrics.retrieval_run_path(method, "dev", runs_dir))
     return judgments, segments
 
@@ -46,6 +46,9 @@ def test_table_numbers(tmp_path: Path) -> None:
     assert "| Random order | -0.185 [-0.369, +0.000] |" in every
     assert "| BM25, title only | 1.000 [1.000, 1.000] |" in home
     assert "| Highest possible | 1.000 | 1.000 |" in dev
+
+    assert dev.count("(chosen)") == 1
+    assert "| BGE-M3 alone | 0.815 | 0.815 | 1.000 | 1.000 |" in dev
 
     dev_every, rest = dev.split("### The 1 home and kitchen dev queries")
     dev_home, without = rest.split('### Queries with "without"')

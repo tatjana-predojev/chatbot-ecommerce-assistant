@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-from eval import metrics
+from eval import hybrid, metrics
 from search import bm25, embeddings
 
 # Takes the judgments and returns a run.
@@ -46,9 +46,11 @@ def score_with_vectors(judgments: pl.DataFrame, folder: Path) -> pl.DataFrame:
     return rows.with_columns(score=pl.Series(scores))
 
 
-def get_scorer(method: str, data_dir: Path) -> Scorer:
+def get_scorer(method: str, split: str, data_dir: Path, runs_dir: Path) -> Scorer:
     if method == "random":
         return score_random
+    if method == hybrid.METHOD:
+        return lambda _: hybrid.rerank_run(split, runs_dir)
     if method in embeddings.MODELS:
         return lambda judgments: score_with_vectors(judgments, data_dir / "vectors" / method)
     return lambda judgments: score_with_index(
@@ -78,18 +80,18 @@ def filter_segment(result: pl.DataFrame, segments: pl.DataFrame, segment: str) -
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--method", required=True, choices=["random", *bm25.INPUTS, *embeddings.MODELS])
+    parser.add_argument("--method", required=True, choices=["random", *bm25.INPUTS, *embeddings.MODELS, hybrid.METHOD])
     parser.add_argument("--split", required=True, choices=["train", "dev", "test"])
     parser.add_argument("--segment", choices=["home_kitchen", "other", "unknown"], help="report only these queries")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--runs-dir", type=Path, default=Path("runs"))
     args = parser.parse_args()
-    if args.method in embeddings.MODELS and args.split != "dev":
-        parser.error("embedding models are scored on dev only: test waits for the final numbers, train has no vectors")
+    if args.method in (*embeddings.MODELS, hybrid.METHOD) and args.split != "dev":
+        parser.error("embeddings and hybrid are scored on dev only: test waits for the final numbers, train has no vectors")
 
     judgments = pl.read_parquet(args.data_dir / "esci" / "judgments.parquet").filter(pl.col("split") == args.split)
     path = metrics.rerank_run_path(args.method, args.split, args.runs_dir)
-    result = metrics.rerank_metrics(get_run(judgments, get_scorer(args.method, args.data_dir), path), judgments)
+    result = metrics.rerank_metrics(get_run(judgments, get_scorer(args.method, args.split, args.data_dir, args.runs_dir), path), judgments)
 
     if args.segment:
         segments = pl.read_parquet(args.data_dir / "esci" / "query_segment.parquet")
