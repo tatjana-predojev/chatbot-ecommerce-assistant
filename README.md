@@ -8,7 +8,7 @@ retrieval-augmented generation (RAG) over product specifications and reviews.
 
 Phase 1 is finished: the data and a BM25 keyword search baseline ([spec](docs/phase1.md)). Phase 2, semantic search
 and ranking, is in progress ([spec](docs/phase2.md)): three embedding models, hybrid search and
-two rerankers are compared, and BGE-M3 is the chosen embedding model.
+two rerankers are compared, one reranker is fine-tuned, and BGE-M3 is the chosen embedding model.
 The chatbot does not exist yet.
 
 ## Results so far
@@ -38,6 +38,13 @@ Rerankers, which read the query and the product together, sort best. On the deve
 bge-reranker-v2-m3 and 0.758 for Qwen3-Reranker-0.6B, both without training on this data. Sorting the top 50 of hybrid
 search with bge-reranker-v2-m3 raises the recall in the top 10 from 0.271 to 0.320. It takes 0.22 seconds per query on
 an Nvidia L4, but about 50 seconds on a laptop CPU, so a reranker of this size needs a GPU.
+
+Fine-tuning bge-reranker-v2-m3 on 358,789 graded pairs of the ESCI training queries raises nDCG@10 on the development
+queries from 0.764 to 0.798, and from 0.777 to 0.816 on home and kitchen queries. The largest gain is on queries with
+"without", from 0.625 to 0.733. Training took 3 hours on an L4 and cost $3.21
+([settings and curve](results/reranker_training.json)). In the whole catalogue it does not help: the recall in the top 10
+is 0.312, against 0.320 without fine-tuning. The tuned model puts more products without a grade in the top 10, and these
+count as misses, so this data cannot show whether its results are really worse there.
 
 In Qdrant, hybrid search over all 1.2 million products takes 11 ms per query on a laptop (median, without the embedding
 of the query) and has the same recall as the exact calculation. Its approximate vector search finds 96% of the exact
@@ -96,7 +103,7 @@ this takes about an hour, $1.40 in total and 2.4 GB of disk space.
 The open models run on [Modal](https://modal.com) and need `uv run modal setup` once. The OpenAI model has no
 smoke test and needs `OPENAI_API_KEY` in a `.env` file.
 
-To score products with a reranker (`bge_rerank` or `qwen3_rerank`), also on Modal:
+To score products with a reranker (`bge_rerank`, `qwen3_rerank` or, after training, `bge_rerank_ft`), also on Modal:
 
 ```bash
 uv run pipeline/rerank.py --model bge_rerank --smoke                 # check the model and measure its speed
@@ -105,8 +112,16 @@ uv run pipeline/rerank.py --model bge_rerank --pairs top50 --yes     # the 50 be
 uv run eval/latency.py --model bge_rerank --device l4 --yes          # the time for 50 products
 ```
 
-Both models together cost about $0.90. The time on a laptop CPU needs PyTorch, which is not installed by default:
+The first two models together cost about $0.90. The time on a laptop CPU needs PyTorch, which is not installed by default:
 `uv run --group cpu eval/latency.py --model bge_rerank --device cpu`.
+
+To fine-tune `bge_rerank` on the training queries as `bge_rerank_ft`, which is stored on a Modal Volume:
+
+```bash
+uv run pipeline/train.py --smoke   # train 200 steps to measure speed and cost, $0.27
+uv run pipeline/train.py --yes     # start or continue the training, 3 hours and $3.21
+uv run pipeline/train.py --clean   # delete the training pairs and checkpoints on Modal, but not the model
+```
 
 To search with [Qdrant](https://qdrant.tech), you need Docker and the BGE-M3 vectors of all products:
 

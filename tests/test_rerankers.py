@@ -81,11 +81,13 @@ def test_the_modal_budget_counts_embeddings_and_rerankers(tmp_path: Path) -> Non
         (path / "jobs.jsonl").write_text(json.dumps({"usd": usd}) + "\n")
     for name in ("smoke.json", "latency_l4.json"):
         (tmp_path / "runs" / "rerankers" / "x" / name).write_text('{"usd": 0.125}')
-    assert costs.modal_spent(tmp_path, tmp_path / "runs") == 1.5
+    (tmp_path / "runs" / "training").mkdir()
+    (tmp_path / "runs" / "training" / "training.json").write_text('{"usd": 2.0}')
+    assert costs.modal_spent(tmp_path, tmp_path / "runs") == 3.5
     assert costs.openai_spent(tmp_path) == 0.5
-    costs.check_budget("modal", 1.5, 4.5)
+    costs.check_budget("modal", 1.5, 8.5)
     with pytest.raises(SystemExit, match="over the budget"):
-        costs.check_budget("modal", 1.5, 4.6)
+        costs.check_budget("modal", 1.5, 8.6)
 
 
 def test_latency_summary() -> None:

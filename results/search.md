@@ -72,6 +72,7 @@ These numbers are used to choose between methods. The final numbers are those on
 | Hybrid, BM25 + BGE-M3 | 0.834 [0.828, 0.840] | 0.721 [0.712, 0.730] | 0.777 [0.763, 0.790] |
 | bge-reranker-v2-m3 | 0.861 [0.855, 0.867] | 0.764 [0.755, 0.773] | 0.826 [0.813, 0.838] |
 | Qwen3-Reranker-0.6B | 0.856 [0.850, 0.862] | 0.758 [0.749, 0.766] | 0.818 [0.805, 0.831] |
+| bge-reranker-v2-m3, fine-tuned | 0.879 [0.873, 0.885] | 0.798 [0.789, 0.806] | 0.855 [0.843, 0.866] |
 
 | Difference | nDCG | nDCG@10 | MRR |
 | --- | --- | --- | --- |
@@ -88,6 +89,8 @@ These numbers are used to choose between methods. The final numbers are those on
 | Qwen3-Reranker-0.6B - BM25, title + brand + color + bullets | +0.042 [+0.036, +0.047] | +0.069 [+0.061, +0.077] | +0.084 [+0.070, +0.098] |
 | Qwen3-Reranker-0.6B - BGE-M3 | +0.011 [+0.006, +0.016] | +0.021 [+0.014, +0.028] | +0.017 [+0.004, +0.030] |
 | Qwen3-Reranker-0.6B - bge-reranker-v2-m3 | -0.004 [-0.009, -0.000] | -0.006 [-0.012, -0.001] | -0.008 [-0.020, +0.004] |
+| bge-reranker-v2-m3, fine-tuned - BGE-M3 | +0.035 [+0.030, +0.040] | +0.061 [+0.053, +0.068] | +0.054 [+0.041, +0.067] |
+| bge-reranker-v2-m3, fine-tuned - bge-reranker-v2-m3 | +0.019 [+0.014, +0.023] | +0.033 [+0.027, +0.040] | +0.029 [+0.017, +0.041] |
 
 ### The 191 home and kitchen dev queries
 
@@ -101,6 +104,7 @@ These numbers are used to choose between methods. The final numbers are those on
 | Hybrid, BM25 + BGE-M3 | 0.843 [0.823, 0.863] | 0.725 [0.697, 0.752] | 0.782 [0.736, 0.826] |
 | bge-reranker-v2-m3 | 0.874 [0.855, 0.892] | 0.777 [0.750, 0.803] | 0.847 [0.806, 0.887] |
 | Qwen3-Reranker-0.6B | 0.858 [0.838, 0.876] | 0.754 [0.726, 0.779] | 0.807 [0.764, 0.849] |
+| bge-reranker-v2-m3, fine-tuned | 0.894 [0.875, 0.912] | 0.816 [0.790, 0.841] | 0.875 [0.839, 0.910] |
 
 | Difference | nDCG | nDCG@10 | MRR |
 | --- | --- | --- | --- |
@@ -117,6 +121,8 @@ These numbers are used to choose between methods. The final numbers are those on
 | Qwen3-Reranker-0.6B - BM25, title + brand + color + bullets | +0.037 [+0.020, +0.055] | +0.063 [+0.036, +0.090] | +0.063 [+0.012, +0.113] |
 | Qwen3-Reranker-0.6B - BGE-M3 | +0.001 [-0.013, +0.016] | +0.014 [-0.007, +0.035] | -0.003 [-0.044, +0.040] |
 | Qwen3-Reranker-0.6B - bge-reranker-v2-m3 | -0.016 [-0.029, -0.003] | -0.024 [-0.041, -0.006] | -0.040 [-0.079, -0.002] |
+| bge-reranker-v2-m3, fine-tuned - BGE-M3 | +0.037 [+0.021, +0.053] | +0.076 [+0.050, +0.102] | +0.066 [+0.024, +0.109] |
+| bge-reranker-v2-m3, fine-tuned - bge-reranker-v2-m3 | +0.020 [+0.004, +0.036] | +0.039 [+0.014, +0.064] | +0.029 [-0.010, +0.067] |
 
 ### Queries with "without", nDCG@10
 
@@ -130,6 +136,7 @@ These numbers are used to choose between methods. The final numbers are those on
 | Hybrid, BM25 + BGE-M3 | 0.542 [0.497, 0.588] | +0.050 [+0.006, +0.096] | 0.731 [0.722, 0.740] | +0.152 [+0.141, +0.163] |
 | bge-reranker-v2-m3 | 0.625 [0.577, 0.673] | +0.133 [+0.088, +0.179] | 0.772 [0.764, 0.781] | +0.193 [+0.182, +0.204] |
 | Qwen3-Reranker-0.6B | 0.607 [0.561, 0.650] | +0.115 [+0.070, +0.160] | 0.767 [0.758, 0.775] | +0.187 [+0.176, +0.198] |
+| bge-reranker-v2-m3, fine-tuned | 0.733 [0.690, 0.774] | +0.241 [+0.199, +0.282] | 0.801 [0.793, 0.810] | +0.222 [+0.211, +0.233] |
 
 ### Time to rerank 50 products for one query
 
@@ -141,6 +148,8 @@ is therefore rough.
 | --- | --- | --- | --- | --- |
 | bge-reranker-v2-m3 | 0.22 s | 0.24 s | 51.62 s | 52.68 s |
 | Qwen3-Reranker-0.6B | 0.92 s | 0.94 s | 101.95 s | 105.72 s |
+
+The fine-tuned model has the same size as bge-reranker-v2-m3, so it was not measured again.
 
 ## Searching all US products, `dev`
 
@@ -155,6 +164,7 @@ for the query and count as misses, even if they fit.
 | Hybrid, BM25 + BGE-M3 | 0.271 [0.258, 0.284] | 0.536 [0.520, 0.551] |
 | Hybrid, top 50 sorted by bge-reranker-v2-m3 | 0.320 [0.306, 0.333] | 0.536 [0.520, 0.551] |
 | Hybrid, top 50 sorted by Qwen3-Reranker-0.6B | 0.310 [0.297, 0.323] | 0.536 [0.520, 0.551] |
+| Hybrid, top 50 sorted by bge-reranker-v2-m3, fine-tuned | 0.312 [0.298, 0.325] | 0.536 [0.520, 0.551] |
 | Highest possible | 0.901 | 1.000 |
 
 | Difference | Recall@10 | Recall@100 |
@@ -164,9 +174,22 @@ for the query and count as misses, even if they fit.
 | bge-reranker-v2-m3 - Hybrid, BM25 + BGE-M3 | +0.049 [+0.042, +0.056] | +0.000 [+0.000, +0.000] |
 | Qwen3-Reranker-0.6B - Hybrid, BM25 + BGE-M3 | +0.039 [+0.031, +0.047] | +0.000 [+0.000, +0.000] |
 | Qwen3-Reranker-0.6B - bge-reranker-v2-m3 | -0.010 [-0.017, -0.003] | +0.000 [+0.000, +0.000] |
+| bge-reranker-v2-m3, fine-tuned - bge-reranker-v2-m3 | -0.008 [-0.015, -0.002] | +0.000 [+0.000, +0.000] |
 
 A reranker only changes the order inside the top 50, so it cannot change Recall@100. Its Recall@10 cannot be higher
 than 0.449, which a perfect order of these 50 products would reach.
+
+### Grades of the first ten results
+
+Products without a grade count as misses in the recall, so a method that puts more of them first gets a lower recall,
+whether they fit the query or not.
+
+| Share of the top 10 | Exact | Substitute | Complement | Irrelevant | No grade |
+| --- | --- | --- | --- | --- | --- |
+| Hybrid, BM25 + BGE-M3 | 17.9% | 6.7% | 1.3% | 2.0% | 72.1% |
+| Hybrid, top 50 sorted by bge-reranker-v2-m3 | 21.7% | 7.2% | 1.6% | 2.0% | 67.5% |
+| Hybrid, top 50 sorted by Qwen3-Reranker-0.6B | 20.9% | 7.6% | 1.5% | 1.9% | 68.1% |
+| Hybrid, top 50 sorted by bge-reranker-v2-m3, fine-tuned | 21.6% | 5.5% | 0.8% | 1.4% | 70.7% |
 
 ### Do BM25 and the embeddings find the same products?
 
