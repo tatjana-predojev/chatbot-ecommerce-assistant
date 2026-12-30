@@ -109,3 +109,24 @@ def load(folder: Path, ids: Sequence[str]) -> np.ndarray:
     if result is None:
         raise ValueError("no IDs were given")
     return result
+
+
+def search_exact(folder: Path, queries: np.ndarray, k: int) -> list[list[tuple[str, float]]]:
+    """The `k` stored products with the highest cosine similarity to each query, best first.
+
+    Compares every query with every product, one part at a time, so that memory stays small.
+    """
+    queries = normalise(queries)
+    rows = np.arange(len(queries))[:, None]
+    best_scores = np.empty((len(queries), 0), dtype=np.float32)
+    best_ids = np.empty((len(queries), 0), dtype=object)
+    for path in _parts(folder):
+        with np.load(path) as part:
+            ids, vectors = part["ids"].astype(object), normalise(part["vectors"])
+        scores = queries @ vectors.T
+        top = np.argpartition(-scores, min(k, len(ids)) - 1, axis=1)[:, :k]
+        best_scores = np.hstack([best_scores, scores[rows, top]])
+        best_ids = np.hstack([best_ids, ids[top]])
+        order = np.argsort(-best_scores, axis=1, kind="stable")[:, :k]
+        best_scores, best_ids = best_scores[rows, order], best_ids[rows, order]
+    return [list(zip(i, s, strict=True)) for i, s in zip(best_ids.tolist(), best_scores.tolist(), strict=True)]

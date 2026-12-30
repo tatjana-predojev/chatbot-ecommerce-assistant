@@ -12,6 +12,7 @@ import polars as pl
 
 from eval import metrics
 from eval.rerank import filter_segment
+from eval.retrieve import DEPTH
 
 # Method -> name in the tables. New methods are added here.
 RERANK_METHODS = {
@@ -35,7 +36,11 @@ DEV_PAIRS = [
     ("openai_small", "bge_m3"),
     ("openai_small", "qwen3_emb"),
 ]
-RETRIEVAL_METHODS = {name: RERANK_METHODS[name] for name in ("bm25_title", "bm25_full")}
+RETRIEVAL_METHODS = {
+    "bm25_title": RERANK_METHODS["bm25_title"],
+    "bm25_full": RERANK_METHODS["bm25_full"],
+    "bge_m3": DEV_METHODS["bge_m3"],
+}
 BASELINE = "bm25_title"
 CHOSEN = "bm25_full"  # the BM25 input chosen on dev, used to compare groups of queries
 RERANK_METRICS = {"ndcg": "nDCG", "ndcg@10": "nDCG@10", "mrr": "MRR"}
@@ -103,6 +108,29 @@ def without_table(results: dict[str, pl.DataFrame], judgments: pl.DataFrame) -> 
     return table(header, rows)
 
 
+def overlap_counts(first: pl.DataFrame, second: pl.DataFrame, judgments: pl.DataFrame) -> dict[str, int]:
+    """How many Exact products are in the results of both runs, of only one of them, or of neither."""
+    key = ["query_id", "product_id"]
+    exact = judgments.filter(pl.col("label") == "E").select(key)
+    in_first, in_second = exact.join(first, on=key, how="semi"), exact.join(second, on=key, how="semi")
+    both = in_first.join(in_second, on=key, how="semi").height
+    counts = {"both": both, "first": in_first.height - both, "second": in_second.height - both}
+    return {**counts, "neither": exact.height - sum(counts.values())}
+
+
+def overlap_table(counts: dict[str, int], first: str, second: str) -> str:
+    names = {"both": "Both", "first": f"Only {first}", "second": f"Only {second}", "neither": "Neither"}
+    total = sum(counts.values())
+    rows = [[name, f"{counts[key]:,}", f"{counts[key] / total:.1%}"] for key, name in names.items()]
+    return table(["Found in the top 100 by", "Exact products", "Share"], rows)
+
+
+def union_recall(first: pl.DataFrame, second: pl.DataFrame, judgments: pl.DataFrame) -> pl.Series:
+    """Recall per query of the products that at least one of the two runs found."""
+    found = pl.concat([first, second]).select("query_id", "product_id").unique().with_columns(score=pl.lit(1.0))
+    return metrics.retrieval_metrics(found, judgments, ks=(2 * DEPTH,))[f"recall@{2 * DEPTH}"]
+
+
 def group_table(groups: dict[str, tuple[pl.DataFrame, pl.DataFrame]], method: str) -> str:
     """nDCG@10 of a method and of a random order, for each group of queries."""
     rows = []
@@ -142,12 +170,14 @@ def build_tables(judgments: pl.DataFrame, segments: pl.DataFrame, runs_dir: Path
     }
     dev_results = {method: load_rerank(method, "dev", dev, runs_dir) for method in DEV_METHODS}
     dev_home = {method: filter_segment(result, segments, "home_kitchen") for method, result in dev_results.items()}
-    recall = {
-        method: metrics.retrieval_metrics(
-            load_run(metrics.retrieval_run_path(method, "dev", runs_dir), f"eval/retrieve.py --method {method}"), dev
-        )
+    found = {
+        method: load_run(metrics.retrieval_run_path(method, "dev", runs_dir), f"eval/retrieve.py --method {method}")
         for method in RETRIEVAL_METHODS
     }
+    recall = {method: metrics.retrieval_metrics(run, dev) for method, run in found.items()}
+    recall_gain = [cell(metrics.paired_bootstrap(recall["bge_m3"], recall[CHOSEN], c), True) for c in RECALL_METRICS]
+    overlap = overlap_counts(found[CHOSEN], found["bge_m3"], dev)
+    union = union_recall(found[CHOSEN], found["bge_m3"], dev)
     perfect = metrics.retrieval_metrics(dev.select("query_id", "product_id", score="gain"), dev)
     highest = ["Highest possible", *(f"{perfect[c].mean():.3f}" for c in RECALL_METRICS)]
 
@@ -201,7 +231,19 @@ A rough guide only, and not comparable with the tables above. Most of the 1.2 mi
 for the query and count as misses, even if they fit.
 
 {score_table(recall, RETRIEVAL_METHODS, RECALL_METRICS)}
-| {" | ".join(highest)} |"""
+| {" | ".join(highest)} |
+
+{table(["Difference", *RECALL_METRICS.values()], [[f"BGE-M3 - {RERANK_METHODS[CHOSEN]}", *recall_gain]])}
+
+### Do BM25 and the embeddings find the same products?
+
+The Exact products of all dev queries, by which method has them in its top 100. BM25 searches title, brand, color
+and bullets.
+
+{overlap_table(overlap, "BM25", "BGE-M3")}
+
+Both top 100s together, up to 200 products per query, have a recall of {cell(metrics.bootstrap(union))}. A hybrid
+of these two lists cannot find more."""
 
 
 def replace_tables(page: str, tables: str) -> str:

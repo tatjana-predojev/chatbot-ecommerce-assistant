@@ -25,6 +25,10 @@ Embedding models rank clearly better than BM25. On the 2,089 development queries
 will use BGE-M3: OpenAI is only slightly better, not on home and kitchen queries, and needs a paid call for every
 search. The final numbers on the test queries follow at the end of Phase 2.
 
+Searching all 1.2 million products, BGE-M3 finds more of the products graded Exact in its top 100 than BM25 (recall
+0.490 against 0.456), but not in its top 10. Each method finds products that the other misses: together their top 100s
+reach 0.596, so a hybrid search can help.
+
 ## Setup
 
 You need [uv](https://docs.astral.sh/uv/), which installs Python 3.12 if it is missing.
@@ -52,7 +56,7 @@ alone:
 | `pipeline/catalogue.py` | none | the demo catalogue and `results/data.md` |
 
 To evaluate a search method (`random`, `bm25_title` or `bm25_full`; `eval/rerank.py` also takes the embedding
-models below, on `dev` only):
+models below, on `dev` only, and `eval/retrieve.py` takes `bge_m3`):
 
 ```bash
 uv run eval/rerank.py --method bm25_full --split dev   # sort the graded products of each query
@@ -71,6 +75,9 @@ uv run pipeline/embed.py --model bge_m3 --smoke   # measure speed and cost on a 
 uv run pipeline/embed.py --model bge_m3           # show what is missing and the expected cost
 uv run pipeline/embed.py --model bge_m3 --yes     # start the paid job
 ```
+
+With `--products all` it embeds all 1.2 million products, which `eval/retrieve.py --method bge_m3` needs. For BGE-M3
+this takes about an hour, $1.40 in total and 2.4 GB of disk space.
 
 The open models run on [Modal](https://modal.com) and need `uv run modal setup` once. The OpenAI model has no
 smoke test and needs `OPENAI_API_KEY` in a `.env` file.
