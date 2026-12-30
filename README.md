@@ -7,7 +7,8 @@ retrieval-augmented generation (RAG) over product specifications and reviews.
 ## Status
 
 Phase 1 is finished: the data and a BM25 keyword search baseline ([spec](docs/phase1.md)). Phase 2, semantic search
-and ranking, is in progress ([spec](docs/phase2.md)): three embedding models are compared, and BGE-M3 is chosen.
+and ranking, is in progress ([spec](docs/phase2.md)): three embedding models and hybrid search are
+compared, and BGE-M3 is the chosen embedding model.
 The chatbot does not exist yet.
 
 ## Results so far
@@ -27,7 +28,11 @@ search. The final numbers on the test queries follow at the end of Phase 2.
 
 Searching all 1.2 million products, BGE-M3 finds more of the products graded Exact in its top 100 than BM25 (recall
 0.490 against 0.456), but not in its top 10. Each method finds products that the other misses: together their top 100s
-reach 0.596, so a hybrid search can help.
+reach 0.596.
+
+Hybrid search merges both rankings. It finds more relevant products in the whole catalogue than BGE-M3 alone (recall in
+the top 100 is 0.536 against 0.490), but it sorts the graded products worse (nDCG@10 is 0.721 against 0.737). It is
+therefore useful for finding candidates, which a reranker can then sort.
 
 ## Setup
 
@@ -56,7 +61,7 @@ alone:
 | `pipeline/catalogue.py` | none | the demo catalogue and `results/data.md` |
 
 To evaluate a search method (`random`, `bm25_title` or `bm25_full`; `eval/rerank.py` also takes the embedding
-models below, on `dev` only, and `eval/retrieve.py` takes `bge_m3`):
+models below, on `dev` only, and `eval/retrieve.py` takes `bge_m3`; both take `hybrid`):
 
 ```bash
 uv run eval/rerank.py --method bm25_full --split dev   # sort the graded products of each query

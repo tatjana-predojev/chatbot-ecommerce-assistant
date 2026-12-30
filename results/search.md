@@ -69,6 +69,7 @@ These numbers are used to choose between methods. The final numbers are those on
 | BGE-M3 | 0.845 [0.839, 0.851] | 0.737 [0.728, 0.745] | 0.801 [0.787, 0.814] |
 | Qwen3-Embedding-0.6B | 0.837 [0.831, 0.844] | 0.727 [0.718, 0.736] | 0.784 [0.770, 0.797] |
 | OpenAI text-embedding-3-small | 0.850 [0.844, 0.857] | 0.746 [0.738, 0.755] | 0.804 [0.791, 0.817] |
+| Hybrid, BM25 + BGE-M3 | 0.834 [0.828, 0.840] | 0.721 [0.712, 0.730] | 0.777 [0.763, 0.790] |
 
 | Difference | nDCG | nDCG@10 | MRR |
 | --- | --- | --- | --- |
@@ -78,6 +79,8 @@ These numbers are used to choose between methods. The final numbers are those on
 | Qwen3-Embedding-0.6B - BGE-M3 | -0.008 [-0.012, -0.003] | -0.010 [-0.016, -0.004] | -0.017 [-0.030, -0.005] |
 | OpenAI text-embedding-3-small - BGE-M3 | +0.006 [+0.001, +0.010] | +0.010 [+0.003, +0.016] | +0.003 [-0.010, +0.015] |
 | OpenAI text-embedding-3-small - Qwen3-Embedding-0.6B | +0.013 [+0.009, +0.017] | +0.020 [+0.013, +0.026] | +0.020 [+0.008, +0.033] |
+| Hybrid, BM25 + BGE-M3 - BM25, title + brand + color + bullets | +0.019 [+0.016, +0.023] | +0.032 [+0.027, +0.037] | +0.043 [+0.032, +0.054] |
+| Hybrid, BM25 + BGE-M3 - BGE-M3 | -0.011 [-0.014, -0.008] | -0.016 [-0.021, -0.012] | -0.024 [-0.034, -0.014] |
 
 ### The 191 home and kitchen dev queries
 
@@ -88,6 +91,7 @@ These numbers are used to choose between methods. The final numbers are those on
 | BGE-M3 | 0.857 [0.836, 0.876] | 0.739 [0.711, 0.768] | 0.809 [0.765, 0.852] |
 | Qwen3-Embedding-0.6B | 0.841 [0.820, 0.861] | 0.717 [0.688, 0.745] | 0.794 [0.749, 0.838] |
 | OpenAI text-embedding-3-small | 0.856 [0.835, 0.876] | 0.750 [0.720, 0.778] | 0.805 [0.760, 0.848] |
+| Hybrid, BM25 + BGE-M3 | 0.843 [0.823, 0.863] | 0.725 [0.697, 0.752] | 0.782 [0.736, 0.826] |
 
 | Difference | nDCG | nDCG@10 | MRR |
 | --- | --- | --- | --- |
@@ -97,6 +101,8 @@ These numbers are used to choose between methods. The final numbers are those on
 | Qwen3-Embedding-0.6B - BGE-M3 | -0.016 [-0.029, -0.003] | -0.022 [-0.042, -0.003] | -0.016 [-0.054, +0.023] |
 | OpenAI text-embedding-3-small - BGE-M3 | -0.000 [-0.016, +0.015] | +0.010 [-0.012, +0.033] | -0.005 [-0.046, +0.037] |
 | OpenAI text-embedding-3-small - Qwen3-Embedding-0.6B | +0.015 [+0.000, +0.031] | +0.033 [+0.011, +0.055] | +0.011 [-0.031, +0.053] |
+| Hybrid, BM25 + BGE-M3 - BM25, title + brand + color + bullets | +0.022 [+0.011, +0.034] | +0.034 [+0.018, +0.050] | +0.038 [-0.001, +0.076] |
+| Hybrid, BM25 + BGE-M3 - BGE-M3 | -0.014 [-0.024, -0.004] | -0.015 [-0.029, -0.001] | -0.028 [-0.056, -0.000] |
 
 ### Queries with "without", nDCG@10
 
@@ -107,6 +113,7 @@ These numbers are used to choose between methods. The final numbers are those on
 | BGE-M3 | 0.574 [0.526, 0.621] | +0.082 [+0.038, +0.127] | 0.746 [0.738, 0.755] | +0.167 [+0.156, +0.178] |
 | Qwen3-Embedding-0.6B | 0.537 [0.490, 0.585] | +0.046 [+0.000, +0.093] | 0.738 [0.729, 0.747] | +0.158 [+0.148, +0.169] |
 | OpenAI text-embedding-3-small | 0.555 [0.512, 0.600] | +0.064 [+0.019, +0.109] | 0.758 [0.749, 0.767] | +0.178 [+0.167, +0.189] |
+| Hybrid, BM25 + BGE-M3 | 0.542 [0.497, 0.588] | +0.050 [+0.006, +0.096] | 0.731 [0.722, 0.740] | +0.152 [+0.141, +0.163] |
 
 ## Searching all US products, `dev`
 
@@ -118,11 +125,13 @@ for the query and count as misses, even if they fit.
 | BM25, title only | 0.220 [0.208, 0.233] | 0.430 [0.415, 0.446] |
 | BM25, title + brand + color + bullets | 0.226 [0.213, 0.238] | 0.456 [0.440, 0.471] |
 | BGE-M3 | 0.228 [0.216, 0.240] | 0.490 [0.475, 0.505] |
+| Hybrid, BM25 + BGE-M3 | 0.271 [0.258, 0.284] | 0.536 [0.520, 0.551] |
 | Highest possible | 0.901 | 1.000 |
 
 | Difference | Recall@10 | Recall@100 |
 | --- | --- | --- |
 | BGE-M3 - BM25, title + brand + color + bullets | +0.003 [-0.009, +0.014] | +0.035 [+0.022, +0.048] |
+| Hybrid, BM25 + BGE-M3 - BGE-M3 | +0.043 [+0.035, +0.051] | +0.045 [+0.037, +0.054] |
 
 ### Do BM25 and the embeddings find the same products?
 
@@ -138,6 +147,28 @@ and bullets.
 
 Both top 100s together, up to 200 products per query, have a recall of 0.596 [0.581, 0.611]. A hybrid
 of these two lists cannot find more.
+
+### Hybrid search, eight settings
+
+Weighted reciprocal rank fusion with the formula of Qdrant and a BM25 weight of 1. nDCG is measured on the graded
+products, recall on all US products. The setting with the highest nDCG is chosen. The best of eight looks slightly
+too good on the queries it was chosen on.
+
+| Method | nDCG | nDCG@10 | Recall@10 | Recall@100 |
+| --- | --- | --- | --- | --- |
+| Hybrid, k 10, BGE-M3 weight 1 (chosen) | 0.834 | 0.721 | 0.271 | 0.536 |
+| Hybrid, k 10, BGE-M3 weight 2 | 0.830 | 0.716 | 0.269 | 0.538 |
+| Hybrid, k 10, BGE-M3 weight 3 | 0.827 | 0.713 | 0.269 | 0.535 |
+| Hybrid, k 10, BGE-M3 weight 5 | 0.824 | 0.708 | 0.266 | 0.528 |
+| Hybrid, k 60, BGE-M3 weight 1 | 0.834 | 0.721 | 0.262 | 0.536 |
+| Hybrid, k 60, BGE-M3 weight 2 | 0.828 | 0.712 | 0.256 | 0.538 |
+| Hybrid, k 60, BGE-M3 weight 3 | 0.825 | 0.706 | 0.252 | 0.535 |
+| Hybrid, k 60, BGE-M3 weight 5 | 0.821 | 0.701 | 0.248 | 0.528 |
+| BM25 alone | 0.815 | 0.689 | 0.226 | 0.456 |
+| BGE-M3 alone | 0.845 | 0.737 | 0.228 | 0.490 |
+
+On the graded products, both methods rank the same list. There, a higher weight in this formula makes the order of
+BGE-M3 count less, not more, because its scores fall more slowly from rank to rank.
 
 <!-- end of tables -->
 

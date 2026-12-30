@@ -10,9 +10,10 @@ from pathlib import Path
 
 import polars as pl
 
-from eval import metrics
+from eval import hybrid, metrics
 from eval.rerank import filter_segment
 from eval.retrieve import DEPTH
+from search import fusion
 
 # Method -> name in the tables. New methods are added here.
 RERANK_METHODS = {
@@ -26,6 +27,7 @@ DEV_METHODS = {
     "bge_m3": "BGE-M3",
     "qwen3_emb": "Qwen3-Embedding-0.6B",
     "openai_small": "OpenAI text-embedding-3-small",
+    "hybrid": "Hybrid, BM25 + BGE-M3",
 }
 # The paired differences shown on dev: first method minus second method.
 DEV_PAIRS = [
@@ -35,12 +37,16 @@ DEV_PAIRS = [
     ("qwen3_emb", "bge_m3"),
     ("openai_small", "bge_m3"),
     ("openai_small", "qwen3_emb"),
+    ("hybrid", "bm25_full"),
+    ("hybrid", "bge_m3"),
 ]
 RETRIEVAL_METHODS = {
     "bm25_title": RERANK_METHODS["bm25_title"],
     "bm25_full": RERANK_METHODS["bm25_full"],
     "bge_m3": DEV_METHODS["bge_m3"],
+    "hybrid": DEV_METHODS["hybrid"],
 }
+RETRIEVAL_PAIRS = [("bge_m3", "bm25_full"), ("hybrid", "bge_m3")]
 BASELINE = "bm25_title"
 CHOSEN = "bm25_full"  # the BM25 input chosen on dev, used to compare groups of queries
 RERANK_METRICS = {"ndcg": "nDCG", "ndcg@10": "nDCG@10", "mrr": "MRR"}
@@ -82,15 +88,17 @@ def difference_table(results: dict[str, pl.DataFrame]) -> str:
     return table([f"Difference from {RERANK_METHODS[BASELINE]}", *RERANK_METRICS.values()], rows)
 
 
-def pair_table(results: dict[str, pl.DataFrame], pairs: Iterable[tuple[str, str]]) -> str:
+def pair_table(
+    results: dict[str, pl.DataFrame], pairs: Iterable[tuple[str, str]], columns: dict[str, str] = RERANK_METRICS
+) -> str:
     rows = [
         [
             f"{DEV_METHODS[a]} - {DEV_METHODS[b]}",
-            *(cell(metrics.paired_bootstrap(results[a], results[b], c), True) for c in RERANK_METRICS),
+            *(cell(metrics.paired_bootstrap(results[a], results[b], c), True) for c in columns),
         ]
         for a, b in pairs
     ]
-    return table(["Difference", *RERANK_METRICS.values()], rows)
+    return table(["Difference", *columns.values()], rows)
 
 
 def without_table(results: dict[str, pl.DataFrame], judgments: pl.DataFrame) -> str:
@@ -106,6 +114,29 @@ def without_table(results: dict[str, pl.DataFrame], judgments: pl.DataFrame) -> 
     with_word, others = (part.height for part in groups["random"])
     header = ["Method", f'With "without" ({with_word:,})', "Gain over random", f"All others ({others:,})", "Gain over random"]
     return table(header, rows)
+
+
+def combination_table(judgments: pl.DataFrame, runs_dir: Path) -> str:
+    """Every hybrid setting that was compared on dev, next to the two methods alone."""
+    graded, found = hybrid.load_rerank("dev", runs_dir), hybrid.load_retrieval("dev", runs_dir)
+    runs = {}
+    for k, weight in hybrid.COMBINATIONS:
+        name = f"Hybrid, k {k}, BGE-M3 weight {weight}"
+        if (k, weight) == (fusion.K, fusion.EMBEDDING_WEIGHT):
+            name += " (chosen)"
+        runs[name] = (hybrid.fuse(*graded, k, weight), hybrid.fuse(*found, k, weight, DEPTH))
+    for method, name in ((hybrid.KEYWORD, "BM25 alone"), (hybrid.DENSE, "BGE-M3 alone")):
+        runs[name] = (
+            metrics.read_run(metrics.rerank_run_path(method, "dev", runs_dir)),
+            metrics.read_run(metrics.retrieval_run_path(method, "dev", runs_dir)),
+        )
+    rows = []
+    for name, (rerank_run, retrieval_run) in runs.items():
+        ranking = metrics.rerank_metrics(rerank_run, judgments)
+        recall = metrics.retrieval_metrics(retrieval_run, judgments)
+        values = [ranking["ndcg"], ranking["ndcg@10"], recall["recall@10"], recall["recall@100"]]
+        rows.append([name, *(f"{value.mean():.3f}" for value in values)])
+    return table(["Method", "nDCG", "nDCG@10", *RECALL_METRICS.values()], rows)
 
 
 def overlap_counts(first: pl.DataFrame, second: pl.DataFrame, judgments: pl.DataFrame) -> dict[str, int]:
@@ -175,7 +206,6 @@ def build_tables(judgments: pl.DataFrame, segments: pl.DataFrame, runs_dir: Path
         for method in RETRIEVAL_METHODS
     }
     recall = {method: metrics.retrieval_metrics(run, dev) for method, run in found.items()}
-    recall_gain = [cell(metrics.paired_bootstrap(recall["bge_m3"], recall[CHOSEN], c), True) for c in RECALL_METRICS]
     overlap = overlap_counts(found[CHOSEN], found["bge_m3"], dev)
     union = union_recall(found[CHOSEN], found["bge_m3"], dev)
     perfect = metrics.retrieval_metrics(dev.select("query_id", "product_id", score="gain"), dev)
@@ -233,7 +263,7 @@ for the query and count as misses, even if they fit.
 {score_table(recall, RETRIEVAL_METHODS, RECALL_METRICS)}
 | {" | ".join(highest)} |
 
-{table(["Difference", *RECALL_METRICS.values()], [[f"BGE-M3 - {RERANK_METHODS[CHOSEN]}", *recall_gain]])}
+{pair_table(recall, RETRIEVAL_PAIRS, RECALL_METRICS)}
 
 ### Do BM25 and the embeddings find the same products?
 
@@ -243,7 +273,18 @@ and bullets.
 {overlap_table(overlap, "BM25", "BGE-M3")}
 
 Both top 100s together, up to 200 products per query, have a recall of {cell(metrics.bootstrap(union))}. A hybrid
-of these two lists cannot find more."""
+of these two lists cannot find more.
+
+### Hybrid search, eight settings
+
+Weighted reciprocal rank fusion with the formula of Qdrant and a BM25 weight of 1. nDCG is measured on the graded
+products, recall on all US products. The setting with the highest nDCG is chosen. The best of eight looks slightly
+too good on the queries it was chosen on.
+
+{combination_table(dev, runs_dir)}
+
+On the graded products, both methods rank the same list. There, a higher weight in this formula makes the order of
+BGE-M3 count less, not more, because its scores fall more slowly from rank to rank."""
 
 
 def replace_tables(page: str, tables: str) -> str:
