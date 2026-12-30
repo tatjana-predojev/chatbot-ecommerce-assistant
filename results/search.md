@@ -56,12 +56,57 @@ category is unknown are left out.
 | Home and kitchen | 785 | 0.590 [0.575, 0.605] | 0.675 [0.658, 0.691] | +0.085 [+0.068, +0.101] |
 | Other categories | 6,321 | 0.569 [0.563, 0.574] | 0.692 [0.686, 0.697] | +0.123 [+0.117, +0.130] |
 
-## Queries with "without", nDCG@10 on `dev`
+## Ranking the graded products, `dev`
 
-| Queries | Number | Random order | BM25, title + brand + color + bullets | Difference |
+These numbers are used to choose between methods. The final numbers are those on `test`.
+
+### All 2,089 dev queries
+
+| Method | nDCG | nDCG@10 | MRR |
+| --- | --- | --- | --- |
+| Random order | 0.744 [0.737, 0.751] | 0.575 [0.565, 0.584] | 0.607 [0.591, 0.622] |
+| BM25, title + brand + color + bullets | 0.815 [0.808, 0.821] | 0.689 [0.679, 0.698] | 0.734 [0.720, 0.749] |
+| BGE-M3 | 0.845 [0.839, 0.851] | 0.737 [0.728, 0.745] | 0.801 [0.787, 0.814] |
+| Qwen3-Embedding-0.6B | 0.837 [0.831, 0.844] | 0.727 [0.718, 0.736] | 0.784 [0.770, 0.797] |
+| OpenAI text-embedding-3-small | 0.850 [0.844, 0.857] | 0.746 [0.738, 0.755] | 0.804 [0.791, 0.817] |
+
+| Difference | nDCG | nDCG@10 | MRR |
+| --- | --- | --- | --- |
+| BGE-M3 - BM25, title + brand + color + bullets | +0.030 [+0.025, +0.036] | +0.048 [+0.040, +0.056] | +0.067 [+0.052, +0.081] |
+| Qwen3-Embedding-0.6B - BM25, title + brand + color + bullets | +0.023 [+0.018, +0.028] | +0.038 [+0.030, +0.046] | +0.049 [+0.035, +0.064] |
+| OpenAI text-embedding-3-small - BM25, title + brand + color + bullets | +0.036 [+0.030, +0.042] | +0.058 [+0.049, +0.066] | +0.070 [+0.055, +0.084] |
+| Qwen3-Embedding-0.6B - BGE-M3 | -0.008 [-0.012, -0.003] | -0.010 [-0.016, -0.004] | -0.017 [-0.030, -0.005] |
+| OpenAI text-embedding-3-small - BGE-M3 | +0.006 [+0.001, +0.010] | +0.010 [+0.003, +0.016] | +0.003 [-0.010, +0.015] |
+| OpenAI text-embedding-3-small - Qwen3-Embedding-0.6B | +0.013 [+0.009, +0.017] | +0.020 [+0.013, +0.026] | +0.020 [+0.008, +0.033] |
+
+### The 191 home and kitchen dev queries
+
+| Method | nDCG | nDCG@10 | MRR |
+| --- | --- | --- | --- |
+| Random order | 0.757 [0.734, 0.779] | 0.580 [0.549, 0.610] | 0.612 [0.561, 0.664] |
+| BM25, title + brand + color + bullets | 0.821 [0.799, 0.843] | 0.691 [0.661, 0.721] | 0.744 [0.695, 0.793] |
+| BGE-M3 | 0.857 [0.836, 0.876] | 0.739 [0.711, 0.768] | 0.809 [0.765, 0.852] |
+| Qwen3-Embedding-0.6B | 0.841 [0.820, 0.861] | 0.717 [0.688, 0.745] | 0.794 [0.749, 0.838] |
+| OpenAI text-embedding-3-small | 0.856 [0.835, 0.876] | 0.750 [0.720, 0.778] | 0.805 [0.760, 0.848] |
+
+| Difference | nDCG | nDCG@10 | MRR |
+| --- | --- | --- | --- |
+| BGE-M3 - BM25, title + brand + color + bullets | +0.036 [+0.018, +0.053] | +0.049 [+0.022, +0.075] | +0.065 [+0.019, +0.111] |
+| Qwen3-Embedding-0.6B - BM25, title + brand + color + bullets | +0.020 [+0.003, +0.036] | +0.026 [+0.000, +0.053] | +0.050 [+0.002, +0.098] |
+| OpenAI text-embedding-3-small - BM25, title + brand + color + bullets | +0.035 [+0.020, +0.052] | +0.059 [+0.033, +0.086] | +0.061 [+0.015, +0.107] |
+| Qwen3-Embedding-0.6B - BGE-M3 | -0.016 [-0.029, -0.003] | -0.022 [-0.042, -0.003] | -0.016 [-0.054, +0.023] |
+| OpenAI text-embedding-3-small - BGE-M3 | -0.000 [-0.016, +0.015] | +0.010 [-0.012, +0.033] | -0.005 [-0.046, +0.037] |
+| OpenAI text-embedding-3-small - Qwen3-Embedding-0.6B | +0.015 [+0.000, +0.031] | +0.033 [+0.011, +0.055] | +0.011 [-0.031, +0.053] |
+
+### Queries with "without", nDCG@10
+
+| Method | With "without" (116) | Gain over random | All others (1,973) | Gain over random |
 | --- | --- | --- | --- | --- |
-| With the word "without" | 116 | 0.492 [0.451, 0.534] | 0.497 [0.451, 0.545] | +0.006 [-0.043, +0.054] |
-| All others | 1,973 | 0.580 [0.570, 0.589] | 0.700 [0.691, 0.709] | +0.120 [+0.109, +0.132] |
+| Random order | 0.492 [0.451, 0.534] |  | 0.580 [0.570, 0.589] |  |
+| BM25, title + brand + color + bullets | 0.497 [0.451, 0.545] | +0.006 [-0.043, +0.054] | 0.700 [0.691, 0.709] | +0.120 [+0.109, +0.132] |
+| BGE-M3 | 0.574 [0.526, 0.621] | +0.082 [+0.038, +0.127] | 0.746 [0.738, 0.755] | +0.167 [+0.156, +0.178] |
+| Qwen3-Embedding-0.6B | 0.537 [0.490, 0.585] | +0.046 [+0.000, +0.093] | 0.738 [0.729, 0.747] | +0.158 [+0.148, +0.169] |
+| OpenAI text-embedding-3-small | 0.555 [0.512, 0.600] | +0.064 [+0.019, +0.109] | 0.758 [0.749, 0.767] | +0.178 [+0.167, +0.189] |
 
 ## Searching all US products, `dev`
 
@@ -98,4 +143,5 @@ Two limits of this list:
   Exact. A better method can therefore gain less on these queries than one would expect.
 
 Semantic search in Phase 2 should help most with other words, and probably with misspellings. "Without" may stay
-hard, because embeddings also place "with" and "without" close together. The table above will show it.
+hard, because embeddings also place "with" and "without" close together. The `dev` table above shows that the
+embedding models do help on "without" queries, but these stay much harder than the others.

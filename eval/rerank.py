@@ -11,7 +11,7 @@ import numpy as np
 import polars as pl
 
 from eval import metrics
-from search import bm25
+from search import bm25, embeddings
 
 # Takes the judgments and returns a run.
 Scorer = Callable[[pl.DataFrame], pl.DataFrame]
@@ -30,9 +30,27 @@ def score_with_index(judgments: pl.DataFrame, index: bm25.BM25Index) -> pl.DataF
     return pl.concat(parts)
 
 
+def score_with_vectors(judgments: pl.DataFrame, folder: Path) -> pl.DataFrame:
+    """The cosine similarity of each query and product, from the vectors stored in a model's folder."""
+    rows = judgments.select("query_id", "product_id")
+    scores = np.empty(rows.height, dtype=np.float32)
+    query_ids = rows["query_id"].cast(pl.String).to_list()
+    product_ids = rows["product_id"].to_list()
+    block = 50_000  # keeps memory small
+    for start in range(0, rows.height, block):
+        part = slice(start, start + block)
+        # Normalised again, because rounding to float16 changes the length a little.
+        queries = embeddings.normalise(embeddings.load(folder / "queries", query_ids[part]))
+        products = embeddings.normalise(embeddings.load(folder / "products", product_ids[part]))
+        scores[part] = (queries * products).sum(axis=1)
+    return rows.with_columns(score=pl.Series(scores))
+
+
 def get_scorer(method: str, data_dir: Path) -> Scorer:
     if method == "random":
         return score_random
+    if method in embeddings.MODELS:
+        return lambda judgments: score_with_vectors(judgments, data_dir / "vectors" / method)
     return lambda judgments: score_with_index(
         judgments, bm25.load_index(method, data_dir / "esci" / "products.parquet", data_dir / "index")
     )
@@ -60,12 +78,14 @@ def filter_segment(result: pl.DataFrame, segments: pl.DataFrame, segment: str) -
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--method", required=True, choices=["random", *bm25.INPUTS])
+    parser.add_argument("--method", required=True, choices=["random", *bm25.INPUTS, *embeddings.MODELS])
     parser.add_argument("--split", required=True, choices=["train", "dev", "test"])
     parser.add_argument("--segment", choices=["home_kitchen", "other", "unknown"], help="report only these queries")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--runs-dir", type=Path, default=Path("runs"))
     args = parser.parse_args()
+    if args.method in embeddings.MODELS and args.split != "dev":
+        parser.error("embedding models are scored on dev only: test waits for the final numbers, train has no vectors")
 
     judgments = pl.read_parquet(args.data_dir / "esci" / "judgments.parquet").filter(pl.col("split") == args.split)
     path = metrics.rerank_run_path(args.method, args.split, args.runs_dir)

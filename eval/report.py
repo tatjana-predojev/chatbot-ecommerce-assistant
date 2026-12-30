@@ -19,6 +19,22 @@ RERANK_METHODS = {
     "bm25_title": "BM25, title only",
     "bm25_full": "BM25, title + brand + color + bullets",
 }
+DEV_METHODS = {
+    "random": RERANK_METHODS["random"],
+    "bm25_full": RERANK_METHODS["bm25_full"],
+    "bge_m3": "BGE-M3",
+    "qwen3_emb": "Qwen3-Embedding-0.6B",
+    "openai_small": "OpenAI text-embedding-3-small",
+}
+# The paired differences shown on dev: first method minus second method.
+DEV_PAIRS = [
+    ("bge_m3", "bm25_full"),
+    ("qwen3_emb", "bm25_full"),
+    ("openai_small", "bm25_full"),
+    ("qwen3_emb", "bge_m3"),
+    ("openai_small", "bge_m3"),
+    ("openai_small", "qwen3_emb"),
+]
 RETRIEVAL_METHODS = {name: RERANK_METHODS[name] for name in ("bm25_title", "bm25_full")}
 BASELINE = "bm25_title"
 CHOSEN = "bm25_full"  # the BM25 input chosen on dev, used to compare groups of queries
@@ -61,6 +77,32 @@ def difference_table(results: dict[str, pl.DataFrame]) -> str:
     return table([f"Difference from {RERANK_METHODS[BASELINE]}", *RERANK_METRICS.values()], rows)
 
 
+def pair_table(results: dict[str, pl.DataFrame], pairs: Iterable[tuple[str, str]]) -> str:
+    rows = [
+        [
+            f"{DEV_METHODS[a]} - {DEV_METHODS[b]}",
+            *(cell(metrics.paired_bootstrap(results[a], results[b], c), True) for c in RERANK_METRICS),
+        ]
+        for a, b in pairs
+    ]
+    return table(["Difference", *RERANK_METRICS.values()], rows)
+
+
+def without_table(results: dict[str, pl.DataFrame], judgments: pl.DataFrame) -> str:
+    """nDCG@10 of each method, and its difference from a random order, with and without the word "without"."""
+    groups = {method: split_without(result, judgments) for method, result in results.items()}
+    rows = []
+    for method, parts in groups.items():
+        row = [DEV_METHODS[method]]
+        for part, random in zip(parts, groups["random"], strict=True):
+            row.append(cell(metrics.bootstrap(part["ndcg@10"])))
+            row.append("" if method == "random" else cell(metrics.paired_bootstrap(part, random, "ndcg@10"), True))
+        rows.append(row)
+    with_word, others = (part.height for part in groups["random"])
+    header = ["Method", f'With "without" ({with_word:,})', "Gain over random", f"All others ({others:,})", "Gain over random"]
+    return table(header, rows)
+
+
 def group_table(groups: dict[str, tuple[pl.DataFrame, pl.DataFrame]], method: str) -> str:
     """nDCG@10 of a method and of a random order, for each group of queries."""
     rows = []
@@ -98,8 +140,8 @@ def build_tables(judgments: pl.DataFrame, segments: pl.DataFrame, runs_dir: Path
         name: (filter_segment(results[CHOSEN], segments, s), filter_segment(results["random"], segments, s))
         for s, name in SEGMENTS.items()
     }
-    chosen, random = (split_without(load_rerank(method, "dev", dev, runs_dir), dev) for method in (CHOSEN, "random"))
-    by_word = {'With the word "without"': (chosen[0], random[0]), "All others": (chosen[1], random[1])}
+    dev_results = {method: load_rerank(method, "dev", dev, runs_dir) for method in DEV_METHODS}
+    dev_home = {method: filter_segment(result, segments, "home_kitchen") for method, result in dev_results.items()}
     recall = {
         method: metrics.retrieval_metrics(
             load_run(metrics.retrieval_run_path(method, "dev", runs_dir), f"eval/retrieve.py --method {method}"), dev
@@ -133,9 +175,25 @@ category is unknown are left out.
 
 {group_table(by_segment, CHOSEN)}
 
-## Queries with "without", nDCG@10 on `dev`
+## Ranking the graded products, `dev`
 
-{group_table(by_word, CHOSEN)}
+These numbers are used to choose between methods. The final numbers are those on `test`.
+
+### All {dev_results["random"].height:,} dev queries
+
+{score_table(dev_results, DEV_METHODS, RERANK_METRICS)}
+
+{pair_table(dev_results, DEV_PAIRS)}
+
+### The {dev_home["random"].height:,} home and kitchen dev queries
+
+{score_table(dev_home, DEV_METHODS, RERANK_METRICS)}
+
+{pair_table(dev_home, DEV_PAIRS)}
+
+### Queries with "without", nDCG@10
+
+{without_table(dev_results, dev)}
 
 ## Searching all US products, `dev`
 

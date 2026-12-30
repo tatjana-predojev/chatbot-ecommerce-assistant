@@ -33,6 +33,11 @@ MODELS = {
     ),
     "openai_small": Model("text-embedding-3-small", "", 1536),
 }
+# The model used for search, chosen on dev, before scoring test: its nDCG is 0.8449 against 0.8374 for
+# `qwen3_emb` (95% interval of the difference: 0.003 to 0.012), and it is about 2.5 times faster on the L4.
+# `openai_small` is slightly better (0.8505, interval 0.001 to 0.010) but not on home and kitchen queries, and
+# it would need a paid API call for every search.
+BEST_OPEN = "bge_m3"
 
 
 def settings(name: str) -> dict[str, object]:

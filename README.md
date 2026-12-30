@@ -6,7 +6,8 @@ retrieval-augmented generation (RAG) over product specifications and reviews.
 
 ## Status
 
-Phase 1 is finished: the data and a BM25 keyword search baseline ([spec](docs/phase1.md)). Semantic search is next.
+Phase 1 is finished: the data and a BM25 keyword search baseline ([spec](docs/phase1.md)). Phase 2, semantic search
+and ranking, is in progress ([spec](docs/phase2.md)): three embedding models are compared, and BGE-M3 is chosen.
 The chatbot does not exist yet.
 
 ## Results so far
@@ -18,6 +19,11 @@ BM25 is clearly better than a random order of the graded products: nDCG@10 is 0.
 queries. Home and kitchen queries are harder than the rest: BM25 gains 0.085 over a random order there, and 0.123
 in other categories. Keyword search fails on queries with "without", on misspellings, and when the product uses
 other words than the query.
+
+Embedding models rank clearly better than BM25. On the 2,089 development queries, nDCG@10 is 0.737 for BGE-M3,
+0.727 for Qwen3-Embedding-0.6B and 0.746 for OpenAI `text-embedding-3-small`, against 0.689 for BM25. The assistant
+will use BGE-M3: OpenAI is only slightly better, not on home and kitchen queries, and needs a paid call for every
+search. The final numbers on the test queries follow at the end of Phase 2.
 
 ## Setup
 
@@ -45,7 +51,8 @@ alone:
 | `pipeline/reviews.py` | 32.3 GB, not stored | up to 20 reviews per product |
 | `pipeline/catalogue.py` | none | the demo catalogue and `results/data.md` |
 
-To evaluate a search method (`random`, `bm25_title` or `bm25_full`):
+To evaluate a search method (`random`, `bm25_title` or `bm25_full`; `eval/rerank.py` also takes the embedding
+models below, on `dev` only):
 
 ```bash
 uv run eval/rerank.py --method bm25_full --split dev   # sort the graded products of each query

@@ -52,8 +52,9 @@ accurate.
   products and all `dev` and `test` queries into `data/vectors/<model>/`. Shows the missing rows and the cost;
   `--yes` starts the paid job (Modal or OpenAI). Continues after an interruption. `--smoke` measures an open
   model on 2,000 products first (paid, a few cents).
-- `uv run eval/rerank.py --method <random|bm25_title|bm25_full> --split dev`: score the graded products. Add
-  `--segment <home_kitchen|other|unknown>` to report only those queries.
+- `uv run eval/rerank.py --method <random|bm25_title|bm25_full|bge_m3|qwen3_emb|openai_small> --split dev`: score the
+  graded products. Add `--segment <home_kitchen|other|unknown>` to report only those queries. The embedding
+  models need their vectors and refuse `test` until Step 9 of Phase 2.
 - `uv run eval/retrieve.py --method <bm25_title|bm25_full>`: search all US products (`dev` only).
 - `uv run eval/report.py`: write the tables of `results/search.md` from the cached runs. The text outside the
   markers is written by hand.
