@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import polars as pl
@@ -31,6 +32,14 @@ def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
         metrics.write_run(run(good, (3, 4)), metrics.rerank_run_path(method, "dev", runs_dir))
     for method in ("bm25_title", "bm25_full", "bge_m3", "hybrid"):
         metrics.write_run(run({3, 4}, (3, 4)), metrics.retrieval_run_path(method, "dev", runs_dir))
+    row = {"found": 0.961, "median_ms": 3.21, "p95_ms": 5.0}
+    result = {
+        "products": 1234,
+        "dense": {"64": {**row, "found": 0.9}, "128": row},
+        "chosen_ef": 128,
+        "hybrid": {"recall@10": 0.25, "recall@100": 0.5, "median_ms": 7.0, "p95_ms": 9.0},
+    }
+    (runs_dir / "qdrant_dev.json").write_text(json.dumps(result))
     return judgments, segments
 
 
@@ -47,7 +56,8 @@ def test_table_numbers(tmp_path: Path) -> None:
     assert "| BM25, title only | 1.000 [1.000, 1.000] |" in home
     assert "| Highest possible | 1.000 | 1.000 |" in dev
 
-    assert dev.count("(chosen)") == 1
+    assert dev.count("(chosen)") == 2  # one hybrid setting and one hnsw_ef
+    assert "| 128 (chosen) | 96.1% | 3.2 ms | 5.0 ms |" in dev
     assert "| BGE-M3 alone | 0.815 | 0.815 | 1.000 | 1.000 |" in dev
 
     dev_every, rest = dev.split("### The 1 home and kitchen dev queries")

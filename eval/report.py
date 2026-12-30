@@ -5,12 +5,13 @@ so the rest of the page can be written by hand.
 """
 
 import argparse
+import json
 from collections.abc import Iterable
 from pathlib import Path
 
 import polars as pl
 
-from eval import hybrid, metrics
+from eval import hybrid, metrics, qdrant
 from eval.rerank import filter_segment
 from eval.retrieve import DEPTH
 from search import fusion
@@ -137,6 +138,35 @@ def combination_table(judgments: pl.DataFrame, runs_dir: Path) -> str:
         values = [ranking["ndcg"], ranking["ndcg@10"], recall["recall@10"], recall["recall@100"]]
         rows.append([name, *(f"{value.mean():.3f}" for value in values)])
     return table(["Method", "nDCG", "nDCG@10", *RECALL_METRICS.values()], rows)
+
+
+def qdrant_section(runs_dir: Path) -> str:
+    path = qdrant.result_path(runs_dir)
+    if not path.exists():
+        raise SystemExit(f"{path} does not exist. Create it with `uv run eval/qdrant.py`.")
+    result = json.loads(path.read_text())
+    rows = [
+        [
+            f"{ef} (chosen)" if int(ef) == result["chosen_ef"] else ef,
+            f"{row['found']:.1%}",
+            f"{row['median_ms']:.1f} ms",
+            f"{row['p95_ms']:.1f} ms",
+        ]
+        for ef, row in result["dense"].items()
+    ]
+    both = result["hybrid"]
+    return f"""## Approximate search in Qdrant, `dev`
+
+Qdrant does not compare a query with every product. It follows a graph, and `hnsw_ef` sets how many candidates it
+keeps on the way. The table shows how many of the exact ten best products of BGE-M3 it finds among
+{result["products"]:,} products, and the time per search on a laptop, one search at a time, without the embedding of
+the query. The smallest value that finds at least {qdrant.MIN_FOUND:.0%} is chosen.
+
+{table(["hnsw_ef", "Share of the exact top 10", "Median", "95th percentile"], rows)}
+
+Hybrid search in Qdrant with this value has a Recall@10 of {both["recall@10"]:.3f} and a Recall@100 of
+{both["recall@100"]:.3f}, with a median of {both["median_ms"]:.1f} ms and a 95th percentile of {both["p95_ms"]:.1f} ms
+for 100 products."""
 
 
 def overlap_counts(first: pl.DataFrame, second: pl.DataFrame, judgments: pl.DataFrame) -> dict[str, int]:
@@ -284,7 +314,9 @@ too good on the queries it was chosen on.
 {combination_table(dev, runs_dir)}
 
 On the graded products, both methods rank the same list. There, a higher weight in this formula makes the order of
-BGE-M3 count less, not more, because its scores fall more slowly from rank to rank."""
+BGE-M3 count less, not more, because its scores fall more slowly from rank to rank.
+
+{qdrant_section(runs_dir)}"""
 
 
 def replace_tables(page: str, tables: str) -> str:
