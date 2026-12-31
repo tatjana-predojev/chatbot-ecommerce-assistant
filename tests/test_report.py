@@ -4,7 +4,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from eval import german, latency, metrics, report
+from eval import german, latency, latency_query, metrics, report
 
 
 def test_grades_of_the_first_results() -> None:
@@ -15,7 +15,7 @@ def test_grades_of_the_first_results() -> None:
 
 
 def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame, dict]:
-    """Query 3 is also translated.
+    """Queries 1 and 3 are also translated.
 
     Queries 1 and 2 are in test, 3 and 4 are in dev. Each has an Exact product "e" and an Irrelevant one "i"."""
     judgments = pl.DataFrame(
@@ -31,8 +31,9 @@ def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFram
         rows = [(q, p, float((p == "e") == (q in good))) for q in queries for p in ("e", "i")]
         return pl.DataFrame(rows, schema=metrics.RUN_COLUMNS, orient="row")
 
-    # bm25_title is right for query 1 only, bm25_full for both, random for none.
-    for method, good in (("random", set()), ("bm25_title", {1}), ("bm25_full", {1, 2})):
+    # bm25_title is right for query 1 only, random for none, all others for both.
+    for method in report.TEST_METHODS:
+        good = {"random": set(), "bm25_title": {1}}.get(method, {1, 2})
         metrics.write_run(run(good, (1, 2)), metrics.rerank_run_path(method, "test", runs_dir))
     # On dev, bm25_full is right for query 4 only, which does not have the word "without".
     # The embedding models: bge_m3 is right for query 3 only, the others for both.
@@ -62,23 +63,46 @@ def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFram
             good = {3} if variant == "back" or method in german.RERANKERS else set()
             metrics.write_run(run(good, (3,)), metrics.rerank_run_path(method, "dev", folder))
             metrics.write_run(run({3}, (3,)), metrics.retrieval_run_path(method, "dev", folder))
+            test_good = {1} if variant == "back" else set()
+            metrics.write_run(run(test_good, (1,)), metrics.rerank_run_path(method, "test", folder))
             if method in german.RERANKERS:
                 metrics.write_run(run({3}, (3,)), german.dense_reranked_path(method, folder))
-    queries = pl.DataFrame({"query_id": [3], "query": ["x Without y"], "german": ["x ohne y"], "back": ["x lacking y"]})
+    translated = {"query": ["withouts", "x Without y"], "german": ["ohne", "x ohne y"], "back": ["none", "x lacking y"]}
+    queries = pl.DataFrame({"query_id": [1, 3], "split": ["test", "dev"], **translated})
+    times = {"median_ms": 100.0, "p95_ms": 200.0}
+    speeds = {
+        latency_query.embedding_path("bge_m3", "l4", runs_dir): times,
+        latency_query.embedding_path("bge_m3", "cpu", runs_dir): times,
+        latency_query.embedding_path("qwen3_emb", "l4", runs_dir): times,
+        latency_query.embedding_path("openai_small", "openai", runs_dir): {**times, "usd_per_search": 0.001},
+        latency_query.translation_path(runs_dir): {**times, "usd_per_search": 0.002},
+        latency_query.qdrant_path(runs_dir): {"bm25_full": times, "bge_m3": times, "hybrid": times},
+        runs_dir / "failure_groups.json": {"A": [3], "B": [4]},
+    }
+    for path, content in speeds.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(content))
     check = {"queries": 2, "failed_first": 1, "dropped": 1, "kept": 1, "identical_to_english": 0}
     return judgments, segments, queries, {"model": "some-model", "checks": {"dev": check}}
 
 
 def test_table_numbers(tmp_path: Path) -> None:
-    text = report.build_tables(*make_inputs(tmp_path), tmp_path)
+    text = report.build_tables(*make_inputs(tmp_path), tmp_path, tmp_path)
     test, dev = text.split("## Ranking the graded products, `dev`")
     every, home = test.split("### The 1 home and kitchen test queries")
     assert "### All 2 test queries" in every
     # The Exact product is at rank 2 in a wrong order: MRR 1/2 and nDCG 1/log2(3) = 0.631.
     assert "| Random order | 0.631 [0.631, 0.631] | 0.631 [0.631, 0.631] | 0.500 [0.500, 0.500] |" in every
     assert "| BM25, title only | 0.815 [0.631, 1.000] |" in every
-    assert "| BM25, title + brand + color + bullets | +0.185 [+0.000, +0.369] |" in every
-    assert "| Random order | -0.185 [-0.369, +0.000] |" in every
+    assert "| BM25, title only - BM25, title + brand + color + bullets | -0.185 [-0.369, +0.000] |" in every
+    assert "| Random order - BM25, title + brand + color + bullets | -0.369 [-0.369, -0.369] |" in every
+    # 0.1 s of embedding, search and 0.5 s of reranking. Only the first and the last cost money.
+    line = "| Hybrid + bge-reranker-v2-m3 |  | 100 / 200 ms | 100 / 200 ms | 500 / 750 ms | 700 ms | $0.1764 |"
+    assert line in every + home
+    assert "| 100 ms | $0 |" in every + home
+    # BGE-M3 is right for query 3 only, where BM25 is wrong.
+    assert "| A | 1 | 1 | 1 | 0 | 1 |" in dev
+    assert "| B | 1 | 0 | 0 | 0 | 0 |" in dev
     assert "| BM25, title only | 1.000 [1.000, 1.000] |" in home
     assert "| Highest possible | 1.000 | 1.000 |" in dev
 
@@ -101,9 +125,11 @@ def test_table_numbers(tmp_path: Path) -> None:
 
 
 def test_german_table(tmp_path: Path) -> None:
-    text = report.build_tables(*make_inputs(tmp_path), tmp_path).split("## German home and kitchen queries, `dev`")[1]
+    whole = report.build_tables(*make_inputs(tmp_path), tmp_path, tmp_path)
+    text = whole.split("## German home and kitchen queries, `dev`")[1]
     assert "| `dev` | 2 | 1 | 1 | 1 | 0 |" in text
     right, wrong = "1.000 [1.000, 1.000]", "0.631 [0.631, 0.631]"
+    assert f"| BGE-M3 | {wrong} | {right} | {right} |" in whole.split("### German: machine")[1].split("## Time and cost")[0]
     # German, translated back, English (bge_m3 is right for query 3), and the first minus the last.
     assert f"| BGE-M3 | {wrong} | {right} | {right} | -0.369 [-0.369, -0.369] |" in text
     assert "| BGE-M3: translated back - German | +0.369 [+0.369, +0.369] |" in text
@@ -138,7 +164,7 @@ def test_a_missing_run_names_the_command(tmp_path: Path) -> None:
     inputs = make_inputs(tmp_path)
     metrics.rerank_run_path("bm25_full", "test", tmp_path).unlink()
     with pytest.raises(SystemExit, match="eval/rerank.py --method bm25_full --split test"):
-        report.build_tables(*inputs, tmp_path)
+        report.build_tables(*inputs, tmp_path, tmp_path)
 
 
 def test_replacing_the_tables_keeps_the_handwritten_text() -> None:

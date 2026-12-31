@@ -11,7 +11,7 @@ from pathlib import Path
 
 import polars as pl
 
-from eval import german, hybrid, latency, metrics, qdrant
+from eval import german, hybrid, latency, latency_query, metrics, qdrant
 from eval.rerank import filter_segment
 from eval.retrieve import DEPTH, RERANK_DEPTH
 from search import fusion, rerankers
@@ -33,6 +33,7 @@ DEV_METHODS = {
     "qwen3_rerank": "Qwen3-Reranker-0.6B",
     "bge_rerank_ft": "bge-reranker-v2-m3, fine-tuned",
 }
+TEST_METHODS = {**RERANK_METHODS, **DEV_METHODS}
 # The paired differences shown on dev: first method minus second method.
 DEV_PAIRS = [
     ("bge_m3", "bm25_full"),
@@ -51,6 +52,15 @@ DEV_PAIRS = [
     ("bge_rerank_ft", "bge_m3"),
     ("bge_rerank_ft", "bge_rerank"),
 ]
+# On test: every method against BM25, and what each step of the chosen setup adds.
+TEST_PAIRS = [
+    *((method, "bm25_full") for method in TEST_METHODS if method != "bm25_full"),
+    ("openai_small", "bge_m3"),
+    ("hybrid", "bge_m3"),
+    ("bge_rerank", "bge_m3"),
+    ("bge_rerank_ft", "bge_rerank"),
+    ("bge_rerank_ft", "hybrid"),
+]
 RETRIEVAL_METHODS = {
     "bm25_title": RERANK_METHODS["bm25_title"],
     "bm25_full": RERANK_METHODS["bm25_full"],
@@ -67,10 +77,10 @@ RETRIEVAL_PAIRS = [
     ("bge_rerank_ft", "bge_rerank"),
 ]
 DEVICES = {"l4": "Nvidia L4", "cpu": "Laptop CPU"}
-BASELINE = "bm25_title"
 CHOSEN = "bm25_full"  # the BM25 input chosen on dev, used to compare groups of queries
 RERANK_METRICS = {"ndcg": "nDCG", "ndcg@10": "nDCG@10", "mrr": "MRR"}
 RECALL_METRICS = {"recall@10": "Recall@10", "recall@100": "Recall@100"}
+CLEARLY_BETTER = 0.2  # nDCG@10 of a single query, for the groups of failures
 SETUP_METRICS = (("ndcg", "ndcg@10"), ("recall@10", "recall@100"))  # of the graded products, and of all products
 SEGMENTS = {"home_kitchen": "Home and kitchen", "other": "Other categories"}
 
@@ -100,21 +110,12 @@ def score_table(results: dict[str, pl.DataFrame], names: dict[str, str], columns
     return table(["Method", *columns.values()], rows)
 
 
-def difference_table(results: dict[str, pl.DataFrame]) -> str:
-    rows = [
-        [RERANK_METHODS[m], *(cell(metrics.paired_bootstrap(r, results[BASELINE], c), True) for c in RERANK_METRICS)]
-        for m, r in results.items()
-        if m != BASELINE
-    ]
-    return table([f"Difference from {RERANK_METHODS[BASELINE]}", *RERANK_METRICS.values()], rows)
-
-
 def pair_table(
     results: dict[str, pl.DataFrame], pairs: Iterable[tuple[str, str]], columns: dict[str, str] = RERANK_METRICS
 ) -> str:
     rows = [
         [
-            f"{DEV_METHODS[a]} - {DEV_METHODS[b]}",
+            f"{TEST_METHODS[a]} - {TEST_METHODS[b]}",
             *(cell(metrics.paired_bootstrap(results[a], results[b], c), True) for c in columns),
         ]
         for a, b in pairs
@@ -135,6 +136,84 @@ def latency_table(runs_dir: Path) -> str:
         rows.append(row)
     header = [f"{device}, {value}" for device in DEVICES.values() for value in ("median", "95th percentile")]
     return table(["Reranker", *header], rows)
+
+
+def read_json(path: Path, command: str) -> dict:
+    if not path.exists():
+        raise SystemExit(f"{path} does not exist. Create it with `uv run {command}`.")
+    return json.loads(path.read_text())
+
+
+def speed_table(data_dir: Path, runs_dir: Path) -> str:
+    """The time of each part of a search, and the cost of 1,000 searches."""
+    from gpu.rerank import USD_PER_SECOND
+
+    script = "eval/latency_query.py"
+    embed = {
+        "bge_m3": read_json(latency_query.embedding_path("bge_m3", "l4", data_dir), script),
+        "qwen3_emb": read_json(latency_query.embedding_path("qwen3_emb", "l4", data_dir), script),
+        "openai_small": read_json(latency_query.embedding_path("openai_small", "openai", data_dir), script),
+    }
+    translate = read_json(latency_query.translation_path(data_dir), script)
+    search = read_json(latency_query.qdrant_path(runs_dir), script)
+    rerank = {name: read_json(latency.result_path(name, "l4", runs_dir), "eval/latency.py") for name in latency.MODELS}
+    rerank["bge_rerank_ft"] = rerank["bge_rerank"]  # the same size
+
+    def usd(part: dict) -> float:
+        return part.get("usd_per_search", part["median_ms"] / 1000 * USD_PER_SECOND)
+
+    def show(part: dict | None) -> str:
+        return f"{part['median_ms']:.0f} / {part['p95_ms']:.0f} ms" if part else ""
+
+    # Name, translation, query embedding, search, reranking.
+    setups = [
+        (DEV_METHODS["bm25_full"], None, None, search["bm25_full"], None),
+        *((DEV_METHODS[name], None, embed[name], search["bge_m3"], None) for name in embed),
+        (DEV_METHODS["hybrid"], None, embed["bge_m3"], search["hybrid"], None),
+        *((f"Hybrid + {DEV_METHODS[n]}", None, embed["bge_m3"], search["hybrid"], rerank[n]) for n in rerankers.RERANKERS),
+        ("German: translation + the setup above", translate, embed["bge_m3"], search["hybrid"], rerank["bge_rerank_ft"]),
+    ]
+    rows = []
+    for name, *parts in setups:
+        total = sum(part["median_ms"] for part in parts if part)
+        # Qdrant runs on the own computer.
+        cost = 1000 * sum(usd(part) for part in (parts[0], parts[1], parts[3]) if part)
+        rows.append([name, *map(show, parts), f"{total:.0f} ms", f"${cost:.4f}" if cost else "$0"])
+    header = ["Method", "Translation", "Query embedding", "Search", "Reranking of 50", "Sum of medians", "Cost of 1,000 searches"]
+    return table(header, rows)
+
+
+def speed_section(data_dir: Path, runs_dir: Path) -> str:
+    from gpu.rerank import USD_PER_SECOND
+
+    cpu = read_json(latency_query.embedding_path("bge_m3", "cpu", data_dir), "eval/latency_query.py")
+    return f"""## Time and cost of a search
+
+Median / 95th percentile, one search at a time, after a warm-up. The open models run on an Nvidia L4, and Qdrant searches
+all US products on a laptop for the best {hybrid.DEPTH}. These times do not include the network. The two OpenAI models, for the
+embedding of `text-embedding-3-small` and for the translation, are measured from the laptop with the network.
+
+{speed_table(data_dir, runs_dir)}
+
+- The search time of the other two embedding models is that of BGE-M3, because only its vectors are in Qdrant.
+- The fine-tuned reranker has the same size as bge-reranker-v2-m3, so its time is the one of that model.
+- The cost counts only the seconds the GPU works. An L4 that is always on costs ${3600 * USD_PER_SECOND:.2f} per hour, however few searches
+  there are.
+- On the laptop CPU, BGE-M3 embeds a query in {cpu["median_ms"]:.0f} ms (95th percentile {cpu["p95_ms"]:.0f} ms), but reranking takes almost a minute."""
+
+
+def failure_table(results: dict[str, pl.DataFrame], groups: dict[str, list[int]]) -> str:
+    """How many of the queries where BM25 failed have a clearly better nDCG@10 with other methods, by group."""
+    methods = ("bge_m3", "hybrid", "bge_rerank", "bge_rerank_ft")
+    rows = []
+    for name, ids in [*groups.items(), ("All", [i for group in groups.values() for i in group])]:
+        counts = []
+        for method in methods:
+            pairs = results[method].join(results[CHOSEN], on="query_id", suffix="_bm25", validate="1:1")
+            gain = pl.col("ndcg@10") - pl.col("ndcg@10_bm25")
+            counts.append(pairs.filter(pl.col("query_id").is_in(ids), gain >= CLEARLY_BETTER).height)
+        rows.append([name, len(ids), *counts])
+    return table(["Kind of failure", "Queries", *(DEV_METHODS[method] for method in methods)], rows)
 
 
 def without_table(results: dict[str, pl.DataFrame], judgments: pl.DataFrame) -> str:
@@ -227,6 +306,45 @@ def german_results(
                 found = load_run(german.dense_reranked_path(method, folder), "eval/german.py")
                 results[variant][f"bge_m3+{method}"] = (scores, metrics.retrieval_metrics(found, dev))
     return results
+
+
+def german_test_section(judgments: pl.DataFrame, queries: pl.DataFrame, runs_dir: Path) -> str:
+    """The final German numbers, on the graded products only."""
+    test = judgments.join(queries, on="query_id", how="semi")
+    results: dict[str, dict[str, pl.DataFrame]] = {}
+    for variant in (*german.VARIANTS, "english"):
+        folder = runs_dir if variant == "english" else german.variant_dir(variant, runs_dir)
+        results[variant] = {}
+        for method in german.METHODS:
+            run = load_run(metrics.rerank_run_path(method, "test", folder), "eval/german.py --split test")
+            run = run.join(test, on="query_id", how="semi")
+            results[variant][method] = metrics.rerank_metrics(run, test)
+    de, back, en = results.values()
+    header = ["Method", "German", german.VARIANTS["back"], "The same queries in English"]
+    tables = []
+    for metric in ("ndcg", "ndcg@10"):
+        rows = [[TEST_METHODS[m], *(cell(metrics.bootstrap(r[m][metric])) for r in (de, back, en))] for m in german.METHODS]
+        tables.append(table([f"{header[0]}, {RERANK_METRICS[metric]}", *header[1:]], rows))
+    method = german.CHOSEN[1]
+    pairs = {
+        "Fine-tuned reranker: translated back - German": (back[method], de[method]),
+        "Fine-tuned reranker: translated back - English": (back[method], en[method]),
+        "Fine-tuned reranker: German - English": (de[method], en[method]),
+        "Fine-tuned - untuned reranker, German": (de[method], de["bge_rerank"]),
+        "Fine-tuned - untuned reranker, translated back": (back[method], back["bge_rerank"]),
+        "German, translated back, fine-tuned reranker - BM25 in German": (back[method], de["bm25_full"]),
+    }
+    rows = [[n, *(cell(metrics.paired_bootstrap(a, b, c), True) for c in RERANK_METRICS)] for n, (a, b) in pairs.items()]
+    return f"""### German: machine-translated queries, not checked by a person
+
+{de[method].height:,} home and kitchen `test` queries. The limits are the same as for the German `dev` queries below: the translation
+can be wrong, and translating back has an unfair advantage, because the German text came from English.
+
+{tables[0]}
+
+{tables[1]}
+
+{table(["Difference", *RERANK_METRICS.values()], rows)}"""
 
 
 def german_checks(summary: dict) -> str:
@@ -411,16 +529,22 @@ def split_without(result: pl.DataFrame, judgments: pl.DataFrame) -> tuple[pl.Dat
 
 
 def build_tables(
-    judgments: pl.DataFrame, segments: pl.DataFrame, queries: pl.DataFrame, translation: dict, runs_dir: Path
+    judgments: pl.DataFrame,
+    segments: pl.DataFrame,
+    translated: pl.DataFrame,
+    translation: dict,
+    data_dir: Path,
+    runs_dir: Path,
 ) -> str:
     test = judgments.filter(pl.col("split") == "test")
     dev = judgments.filter(pl.col("split") == "dev")
-    results = {method: load_rerank(method, "test", test, runs_dir) for method in RERANK_METHODS}
+    results = {method: load_rerank(method, "test", test, runs_dir) for method in TEST_METHODS}
     home = {method: filter_segment(result, segments, "home_kitchen") for method, result in results.items()}
     by_segment = {
         name: (filter_segment(results[CHOSEN], segments, s), filter_segment(results["random"], segments, s))
         for s, name in SEGMENTS.items()
     }
+    queries = translated.filter(pl.col("split") == "dev")
     dev_results = {method: load_rerank(method, "dev", dev, runs_dir) for method in DEV_METHODS}
     dev_home = {method: filter_segment(result, segments, "home_kitchen") for method, result in dev_results.items()}
     found = {
@@ -439,17 +563,19 @@ def build_tables(
 Each method sorts the up to 40 graded products of a query. The brackets are 95% bootstrap intervals over the
 queries. A difference is clear if its interval does not include 0.
 
-### All {results[BASELINE].height:,} test queries
+### All {results[CHOSEN].height:,} test queries
 
-{score_table(results, RERANK_METHODS, RERANK_METRICS)}
+{score_table(results, TEST_METHODS, RERANK_METRICS)}
 
-{difference_table(results)}
+{pair_table(results, TEST_PAIRS)}
 
-### The {home[BASELINE].height:,} home and kitchen test queries
+### The {home[CHOSEN].height:,} home and kitchen test queries
 
-{score_table(home, RERANK_METHODS, RERANK_METRICS)}
+{score_table(home, TEST_METHODS, RERANK_METRICS)}
 
-{difference_table(home)}
+{pair_table(home, TEST_PAIRS)}
+
+{german_test_section(test, translated.filter(pl.col("split") == "test"), runs_dir)}
 
 ### Home and kitchen against other categories, nDCG@10
 
@@ -457,6 +583,8 @@ A random order shows how many good products the lists already hold, so compare t
 category is unknown are left out.
 
 {group_table(by_segment, CHOSEN)}
+
+{speed_section(data_dir, runs_dir)}
 
 ## Ranking the graded products, `dev`
 
@@ -477,6 +605,13 @@ These numbers are used to choose between methods. The final numbers are those on
 ### Queries with "without", nDCG@10
 
 {without_table(dev_results, dev)}
+
+### The 20 queries where BM25 fails most
+
+How many of them have an nDCG@10 that is at least {CLEARLY_BETTER} higher than with BM25. The groups are explained at the end of the
+page. These queries were picked because BM25 is bad at them, so almost any other method looks good here.
+
+{failure_table(dev_results, read_json(runs_dir / "failure_groups.json", "nothing: the groups were assigned by hand"))}
 
 ### Time to rerank 50 products for one query
 
@@ -551,11 +686,11 @@ def main() -> None:
 
     judgments = pl.read_parquet(args.data_dir / "esci" / "judgments.parquet")
     segments = pl.read_parquet(args.data_dir / "esci" / "query_segment.parquet")
-    queries = german.load_queries(args.data_dir).filter(pl.col("split") == german.SPLIT)
+    translated = german.load_queries(args.data_dir)
     translation = json.loads((args.results_dir / "german_queries.json").read_text())
     path: Path = args.results_dir / "search.md"
     page = path.read_text() if path.exists() else f"# Search results\n\n{START}\n{END}\n"
-    page = replace_tables(page, build_tables(judgments, segments, queries, translation, args.runs_dir))
+    page = replace_tables(page, build_tables(judgments, segments, translated, translation, args.data_dir, args.runs_dir))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(page)
     print(f"wrote {path}")

@@ -1,4 +1,4 @@
-"""Score pairs of a dev query and a product with a reranker on Modal, and store the scores in `runs/rerankers/`.
+"""Score pairs of a query and a product with a reranker on Modal, and store the scores in `runs/rerankers/`.
 
 Run with `uv run pipeline/rerank.py --model bge_rerank --pairs graded`. `--pairs top50` takes the first 50 products
 of hybrid search instead. Pairs that have a score are not scored again. Without `--yes` it only shows what is
@@ -43,8 +43,8 @@ INVENTED = [
 Score = Callable[[list[tuple[str, str]]], tuple[np.ndarray, dict[str, object]]]
 
 
-def dev_judgments(data_dir: Path) -> pl.DataFrame:
-    return pl.read_parquet(data_dir / "esci" / "judgments.parquet").filter(pl.col("split") == "dev")
+def load_judgments(data_dir: Path, split: str = "dev") -> pl.DataFrame:
+    return pl.read_parquet(data_dir / "esci" / "judgments.parquet").filter(pl.col("split") == split)
 
 
 def search_top(runs_dir: Path, method: str = hybrid.METHOD, depth: int = TOP) -> pl.DataFrame:
@@ -143,6 +143,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True, choices=list(rerankers.RERANKERS))
     parser.add_argument("--pairs", default="graded", choices=["graded", "top50"])
+    parser.add_argument("--split", default="dev", choices=["dev", "test"], help="test: only for the final numbers")
     parser.add_argument("--queries", default="english", choices=["english", *german.VARIANTS])
     parser.add_argument("--smoke", action="store_true", help="check the model and measure its speed, and stop")
     parser.add_argument("--yes", action="store_true", help="start the paid job")
@@ -151,10 +152,13 @@ def main() -> None:
     args = parser.parse_args()
     path = rerankers.folder(args.model, args.runs_dir)
     embeddings.check_settings(path, rerankers.settings(args.model))
-    judgments = dev_judgments(args.data_dir)
+    if args.split == "test" and args.pairs == "top50":
+        parser.error("searching all products is only evaluated on dev")
+    judgments = load_judgments(args.data_dir, args.split)
     smoke_path = path / "smoke.json"
 
     if args.smoke:
+        judgments = load_judgments(args.data_dir)
         if not smoke_path.exists():
             table = add_texts(judgments.select(rerankers.KEY), judgments, args.data_dir)
             smoke_path.write_text(json.dumps(smoke(args.model, table), indent=2))
@@ -164,10 +168,11 @@ def main() -> None:
     pairs = judgments.select(rerankers.KEY) if args.pairs == "graded" else search_top(args.runs_dir)
     if args.queries != "english":
         folder = german.variant_dir(args.queries, args.runs_dir)
-        judgments = german.load_judgments(args.queries, args.data_dir)
+        judgments = german.load_judgments(args.queries, args.data_dir, args.split)
         path = rerankers.folder(args.model, folder)
         embeddings.check_settings(path, rerankers.settings(args.model))
-        pairs = translated_pairs(judgments, folder)
+        # On test only the graded products are scored.
+        pairs = translated_pairs(judgments, folder) if args.split == "dev" else judgments.select(rerankers.KEY)
     todo = rerankers.missing(pairs, path)
     print(f"{args.model}: {todo.height:,} of {pairs.height:,} pairs are missing")
     if todo.is_empty():

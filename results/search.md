@@ -4,6 +4,38 @@ How well each search method ranks products for real Amazon queries, measured on 
 the best products first has an nDCG of 1. The gains are Exact 1.0, Substitute 0.1, Complement 0.01 and
 Irrelevant 0.
 
+## The chosen setup
+
+Chosen on the `dev` queries. These are the final numbers on `test`, with 95% intervals.
+
+| Language | Setup | nDCG@10 | BM25 alone |
+| --- | --- | --- | --- |
+| English, 8,956 queries | Hybrid search (BM25 + BGE-M3), top 50 sorted by the fine-tuned bge-reranker-v2-m3 | 0.800 [0.796, 0.804] | 0.699 [0.694, 0.703] |
+| German, 300 machine-translated queries | Translate the query to English, then the same setup | 0.746 [0.720, 0.771] | 0.607 [0.580, 0.633] |
+
+nDCG is measured by sorting the up to 40 graded products of a query, so it shows the quality of the reranker, not
+whether the search finds the products.
+
+## Answers of Phase 2
+
+1. **What each part adds over BM25:** BGE-M3 raises nDCG@10 from 0.699 to 0.738 and the untuned reranker to 0.765, while
+   hybrid search reaches only 0.729 but finds the most candidates (Recall@100 on `dev` is 0.536, against 0.490 for BGE-M3
+   and 0.456 for BM25).
+2. **Was fine-tuning worth its cost?** Yes: it adds 0.035 [0.032, 0.038] to nDCG@10 for $3.48 of training and no extra
+   time per search, although Recall@10 in the whole catalogue is slightly lower on `dev` (0.312 against 0.320).
+3. **What is lost in German?** With translation, nDCG@10 is 0.746 against 0.759 for the same queries in English, a small
+   difference that is not clear (-0.012 [-0.026, +0.001]), but is just clear in nDCG (-0.010 [-0.020, -0.001]). Without
+   translation, nDCG@10 is 0.728 (-0.031 [-0.048, -0.013]).
+4. **What the assistant uses in Phase 3:** the setup above, which needs about 0.25 seconds per English search on an Nvidia
+   L4 and about 0.5 seconds more in German for the translation.
+
+**Without a GPU, reranking takes almost a minute per query.** The assistant then has to use hybrid search alone, which
+needs about 0.1 seconds on a laptop and costs 0.071 [0.067, 0.075] of nDCG@10 in English.
+
+**Translating German queries helped less on `test` than on `dev`.** The gain in nDCG@10 is 0.018 [0.001, 0.036] on
+`test`, against 0.066 on `dev`, and the gain in nDCG is not clear on `test`. The choice was made on `dev` and stays. The
+large gain in the recall of the whole catalogue was only measured on `dev`. Real German questions follow in Phase 4.
+
 ## Main results of Phase 1
 
 - **BM25 is clearly better than a random order**, with an nDCG@10 of 0.699 against 0.580 on the test queries.
@@ -27,11 +59,30 @@ queries. A difference is clear if its interval does not include 0.
 | Random order | 0.748 [0.745, 0.752] | 0.580 [0.576, 0.585] | 0.615 [0.608, 0.622] |
 | BM25, title only | 0.819 [0.815, 0.822] | 0.692 [0.688, 0.696] | 0.752 [0.745, 0.759] |
 | BM25, title + brand + color + bullets | 0.823 [0.820, 0.826] | 0.699 [0.694, 0.703] | 0.757 [0.751, 0.764] |
+| BGE-M3 | 0.846 [0.843, 0.849] | 0.738 [0.734, 0.742] | 0.803 [0.797, 0.810] |
+| Qwen3-Embedding-0.6B | 0.839 [0.836, 0.842] | 0.728 [0.723, 0.732] | 0.787 [0.780, 0.793] |
+| OpenAI text-embedding-3-small | 0.851 [0.848, 0.854] | 0.747 [0.743, 0.751] | 0.804 [0.798, 0.810] |
+| Hybrid, BM25 + BGE-M3 | 0.842 [0.839, 0.845] | 0.729 [0.725, 0.734] | 0.796 [0.789, 0.802] |
+| bge-reranker-v2-m3 | 0.863 [0.860, 0.866] | 0.765 [0.761, 0.769] | 0.835 [0.828, 0.840] |
+| Qwen3-Reranker-0.6B | 0.857 [0.854, 0.860] | 0.757 [0.753, 0.761] | 0.819 [0.813, 0.825] |
+| bge-reranker-v2-m3, fine-tuned | 0.882 [0.880, 0.885] | 0.800 [0.796, 0.804] | 0.859 [0.854, 0.865] |
 
-| Difference from BM25, title only | nDCG | nDCG@10 | MRR |
+| Difference | nDCG | nDCG@10 | MRR |
 | --- | --- | --- | --- |
-| Random order | -0.070 [-0.074, -0.067] | -0.112 [-0.117, -0.107] | -0.137 [-0.146, -0.128] |
-| BM25, title + brand + color + bullets | +0.004 [+0.002, +0.006] | +0.007 [+0.004, +0.010] | +0.005 [-0.001, +0.011] |
+| Random order - BM25, title + brand + color + bullets | -0.075 [-0.078, -0.071] | -0.119 [-0.124, -0.113] | -0.142 [-0.151, -0.134] |
+| BM25, title only - BM25, title + brand + color + bullets | -0.004 [-0.006, -0.002] | -0.007 [-0.010, -0.004] | -0.005 [-0.011, +0.001] |
+| BGE-M3 - BM25, title + brand + color + bullets | +0.023 [+0.021, +0.026] | +0.039 [+0.035, +0.043] | +0.046 [+0.039, +0.053] |
+| Qwen3-Embedding-0.6B - BM25, title + brand + color + bullets | +0.016 [+0.014, +0.019] | +0.029 [+0.025, +0.032] | +0.029 [+0.022, +0.036] |
+| OpenAI text-embedding-3-small - BM25, title + brand + color + bullets | +0.028 [+0.025, +0.031] | +0.048 [+0.044, +0.052] | +0.047 [+0.040, +0.054] |
+| Hybrid, BM25 + BGE-M3 - BM25, title + brand + color + bullets | +0.019 [+0.017, +0.020] | +0.031 [+0.028, +0.033] | +0.038 [+0.033, +0.043] |
+| bge-reranker-v2-m3 - BM25, title + brand + color + bullets | +0.040 [+0.038, +0.042] | +0.066 [+0.063, +0.070] | +0.077 [+0.071, +0.084] |
+| Qwen3-Reranker-0.6B - BM25, title + brand + color + bullets | +0.034 [+0.032, +0.036] | +0.058 [+0.055, +0.062] | +0.061 [+0.055, +0.068] |
+| bge-reranker-v2-m3, fine-tuned - BM25, title + brand + color + bullets | +0.060 [+0.057, +0.062] | +0.102 [+0.097, +0.106] | +0.102 [+0.095, +0.109] |
+| OpenAI text-embedding-3-small - BGE-M3 | +0.005 [+0.002, +0.007] | +0.009 [+0.006, +0.012] | +0.001 [-0.005, +0.007] |
+| Hybrid, BM25 + BGE-M3 - BGE-M3 | -0.005 [-0.006, -0.003] | -0.008 [-0.011, -0.006] | -0.008 [-0.012, -0.003] |
+| bge-reranker-v2-m3 - BGE-M3 | +0.017 [+0.014, +0.019] | +0.027 [+0.024, +0.030] | +0.031 [+0.025, +0.037] |
+| bge-reranker-v2-m3, fine-tuned - bge-reranker-v2-m3 | +0.020 [+0.017, +0.022] | +0.035 [+0.032, +0.038] | +0.025 [+0.019, +0.030] |
+| bge-reranker-v2-m3, fine-tuned - Hybrid, BM25 + BGE-M3 | +0.041 [+0.038, +0.044] | +0.071 [+0.067, +0.075] | +0.063 [+0.057, +0.070] |
 
 ### The 785 home and kitchen test queries
 
@@ -40,11 +91,60 @@ queries. A difference is clear if its interval does not include 0.
 | Random order | 0.765 [0.754, 0.776] | 0.590 [0.575, 0.605] | 0.635 [0.610, 0.659] |
 | BM25, title only | 0.813 [0.802, 0.823] | 0.665 [0.649, 0.680] | 0.728 [0.704, 0.751] |
 | BM25, title + brand + color + bullets | 0.819 [0.808, 0.830] | 0.675 [0.658, 0.691] | 0.739 [0.715, 0.762] |
+| BGE-M3 | 0.838 [0.828, 0.849] | 0.710 [0.695, 0.726] | 0.776 [0.753, 0.798] |
+| Qwen3-Embedding-0.6B | 0.834 [0.823, 0.844] | 0.704 [0.688, 0.719] | 0.767 [0.744, 0.790] |
+| OpenAI text-embedding-3-small | 0.842 [0.831, 0.852] | 0.718 [0.703, 0.734] | 0.778 [0.755, 0.800] |
+| Hybrid, BM25 + BGE-M3 | 0.837 [0.826, 0.847] | 0.704 [0.688, 0.719] | 0.776 [0.753, 0.799] |
+| bge-reranker-v2-m3 | 0.862 [0.851, 0.872] | 0.752 [0.736, 0.768] | 0.831 [0.809, 0.852] |
+| Qwen3-Reranker-0.6B | 0.853 [0.842, 0.863] | 0.737 [0.721, 0.751] | 0.799 [0.776, 0.821] |
+| bge-reranker-v2-m3, fine-tuned | 0.884 [0.874, 0.894] | 0.794 [0.779, 0.808] | 0.860 [0.839, 0.880] |
 
-| Difference from BM25, title only | nDCG | nDCG@10 | MRR |
+| Difference | nDCG | nDCG@10 | MRR |
 | --- | --- | --- | --- |
-| Random order | -0.048 [-0.058, -0.037] | -0.074 [-0.091, -0.058] | -0.093 [-0.124, -0.063] |
-| BM25, title + brand + color + bullets | +0.007 [+0.000, +0.013] | +0.010 [+0.000, +0.020] | +0.011 [-0.010, +0.032] |
+| Random order - BM25, title + brand + color + bullets | -0.055 [-0.065, -0.044] | -0.085 [-0.101, -0.068] | -0.104 [-0.134, -0.074] |
+| BM25, title only - BM25, title + brand + color + bullets | -0.007 [-0.013, -0.000] | -0.010 [-0.020, -0.000] | -0.011 [-0.032, +0.010] |
+| BGE-M3 - BM25, title + brand + color + bullets | +0.019 [+0.011, +0.027] | +0.035 [+0.023, +0.048] | +0.037 [+0.013, +0.060] |
+| Qwen3-Embedding-0.6B - BM25, title + brand + color + bullets | +0.014 [+0.006, +0.023] | +0.029 [+0.016, +0.042] | +0.028 [+0.005, +0.052] |
+| OpenAI text-embedding-3-small - BM25, title + brand + color + bullets | +0.022 [+0.014, +0.031] | +0.043 [+0.030, +0.057] | +0.039 [+0.015, +0.063] |
+| Hybrid, BM25 + BGE-M3 - BM25, title + brand + color + bullets | +0.017 [+0.012, +0.023] | +0.029 [+0.021, +0.036] | +0.037 [+0.020, +0.055] |
+| bge-reranker-v2-m3 - BM25, title + brand + color + bullets | +0.043 [+0.035, +0.050] | +0.077 [+0.066, +0.090] | +0.093 [+0.071, +0.114] |
+| Qwen3-Reranker-0.6B - BM25, title + brand + color + bullets | +0.033 [+0.026, +0.041] | +0.062 [+0.050, +0.074] | +0.060 [+0.038, +0.082] |
+| bge-reranker-v2-m3, fine-tuned - BM25, title + brand + color + bullets | +0.065 [+0.056, +0.074] | +0.119 [+0.104, +0.135] | +0.121 [+0.098, +0.144] |
+| OpenAI text-embedding-3-small - BGE-M3 | +0.003 [-0.004, +0.011] | +0.008 [-0.003, +0.020] | +0.002 [-0.019, +0.023] |
+| Hybrid, BM25 + BGE-M3 - BGE-M3 | -0.001 [-0.006, +0.003] | -0.007 [-0.014, +0.001] | +0.001 [-0.016, +0.017] |
+| bge-reranker-v2-m3 - BGE-M3 | +0.024 [+0.017, +0.031] | +0.042 [+0.032, +0.052] | +0.056 [+0.036, +0.076] |
+| bge-reranker-v2-m3, fine-tuned - bge-reranker-v2-m3 | +0.022 [+0.015, +0.029] | +0.042 [+0.030, +0.054] | +0.029 [+0.011, +0.047] |
+| bge-reranker-v2-m3, fine-tuned - Hybrid, BM25 + BGE-M3 | +0.048 [+0.039, +0.057] | +0.090 [+0.076, +0.105] | +0.084 [+0.061, +0.107] |
+
+### German: machine-translated queries, not checked by a person
+
+300 home and kitchen `test` queries. The limits are the same as for the German `dev` queries below: the translation
+can be wrong, and translating back has an unfair advantage, because the German text came from English.
+
+| Method, nDCG | German | Translated back to English | The same queries in English |
+| --- | --- | --- | --- |
+| BM25, title + brand + color + bullets | 0.773 [0.754, 0.792] | 0.805 [0.786, 0.823] | 0.803 [0.784, 0.821] |
+| BGE-M3 | 0.815 [0.796, 0.833] | 0.825 [0.808, 0.842] | 0.820 [0.802, 0.837] |
+| Hybrid, BM25 + BGE-M3 | 0.815 [0.796, 0.833] | 0.820 [0.802, 0.837] | 0.818 [0.800, 0.835] |
+| bge-reranker-v2-m3 | 0.832 [0.813, 0.850] | 0.842 [0.823, 0.860] | 0.845 [0.826, 0.863] |
+| bge-reranker-v2-m3, fine-tuned | 0.839 [0.821, 0.857] | 0.849 [0.830, 0.867] | 0.859 [0.840, 0.876] |
+
+| Method, nDCG@10 | German | Translated back to English | The same queries in English |
+| --- | --- | --- | --- |
+| BM25, title + brand + color + bullets | 0.607 [0.580, 0.633] | 0.650 [0.622, 0.677] | 0.650 [0.622, 0.677] |
+| BGE-M3 | 0.686 [0.660, 0.712] | 0.696 [0.671, 0.720] | 0.687 [0.662, 0.711] |
+| Hybrid, BM25 + BGE-M3 | 0.682 [0.656, 0.707] | 0.684 [0.657, 0.708] | 0.680 [0.654, 0.705] |
+| bge-reranker-v2-m3 | 0.709 [0.682, 0.734] | 0.723 [0.695, 0.750] | 0.731 [0.704, 0.757] |
+| bge-reranker-v2-m3, fine-tuned | 0.728 [0.703, 0.752] | 0.746 [0.720, 0.771] | 0.759 [0.733, 0.782] |
+
+| Difference | nDCG | nDCG@10 | MRR |
+| --- | --- | --- | --- |
+| Fine-tuned reranker: translated back - German | +0.010 [-0.001, +0.021] | +0.018 [+0.001, +0.036] | -0.011 [-0.042, +0.020] |
+| Fine-tuned reranker: translated back - English | -0.010 [-0.020, -0.001] | -0.012 [-0.026, +0.001] | -0.031 [-0.058, -0.005] |
+| Fine-tuned reranker: German - English | -0.020 [-0.031, -0.008] | -0.031 [-0.048, -0.013] | -0.020 [-0.052, +0.011] |
+| Fine-tuned - untuned reranker, German | +0.007 [-0.005, +0.020] | +0.019 [-0.001, +0.039] | +0.024 [-0.011, +0.057] |
+| Fine-tuned - untuned reranker, translated back | +0.007 [-0.005, +0.019] | +0.023 [+0.003, +0.044] | -0.009 [-0.040, +0.021] |
+| German, translated back, fine-tuned reranker - BM25 in German | +0.076 [+0.058, +0.094] | +0.140 [+0.111, +0.168] | +0.117 [+0.071, +0.163] |
 
 ### Home and kitchen against other categories, nDCG@10
 
@@ -55,6 +155,30 @@ category is unknown are left out.
 | --- | --- | --- | --- | --- |
 | Home and kitchen | 785 | 0.590 [0.575, 0.605] | 0.675 [0.658, 0.691] | +0.085 [+0.068, +0.101] |
 | Other categories | 6,321 | 0.569 [0.563, 0.574] | 0.692 [0.686, 0.697] | +0.123 [+0.117, +0.130] |
+
+## Time and cost of a search
+
+Median / 95th percentile, one search at a time, after a warm-up. The open models run on an Nvidia L4, and Qdrant searches
+all US products on a laptop for the best 100. These times do not include the network. The two OpenAI models, for the
+embedding of `text-embedding-3-small` and for the translation, are measured from the laptop with the network.
+
+| Method | Translation | Query embedding | Search | Reranking of 50 | Sum of medians | Cost of 1,000 searches |
+| --- | --- | --- | --- | --- | --- | --- |
+| BM25, title + brand + color + bullets |  |  | 6 / 11 ms |  | 6 ms | $0 |
+| BGE-M3 |  | 15 / 16 ms | 9 / 12 ms |  | 24 ms | $0.0045 |
+| Qwen3-Embedding-0.6B |  | 47 / 51 ms | 9 / 12 ms |  | 56 ms | $0.0138 |
+| OpenAI text-embedding-3-small |  | 134 / 210 ms | 9 / 12 ms |  | 143 ms | $0.0001 |
+| Hybrid, BM25 + BGE-M3 |  | 15 / 16 ms | 10 / 12 ms |  | 25 ms | $0.0045 |
+| Hybrid + bge-reranker-v2-m3 |  | 15 / 16 ms | 10 / 12 ms | 222 / 235 ms | 247 ms | $0.0697 |
+| Hybrid + Qwen3-Reranker-0.6B |  | 15 / 16 ms | 10 / 12 ms | 923 / 938 ms | 948 ms | $0.2758 |
+| Hybrid + bge-reranker-v2-m3, fine-tuned |  | 15 / 16 ms | 10 / 12 ms | 222 / 235 ms | 247 ms | $0.0697 |
+| German: translation + the setup above | 488 / 686 ms | 15 / 16 ms | 10 / 12 ms | 222 / 235 ms | 735 ms | $0.0814 |
+
+- The search time of the other two embedding models is that of BGE-M3, because only its vectors are in Qdrant.
+- The fine-tuned reranker has the same size as bge-reranker-v2-m3, so its time is the one of that model.
+- The cost counts only the seconds the GPU works. An L4 that is always on costs $1.06 per hour, however few searches
+  there are.
+- On the laptop CPU, BGE-M3 embeds a query in 83 ms (95th percentile 108 ms), but reranking takes almost a minute.
 
 ## Ranking the graded products, `dev`
 
@@ -137,6 +261,21 @@ These numbers are used to choose between methods. The final numbers are those on
 | bge-reranker-v2-m3 | 0.625 [0.577, 0.673] | +0.133 [+0.088, +0.179] | 0.772 [0.764, 0.781] | +0.193 [+0.182, +0.204] |
 | Qwen3-Reranker-0.6B | 0.607 [0.561, 0.650] | +0.115 [+0.070, +0.160] | 0.767 [0.758, 0.775] | +0.187 [+0.176, +0.198] |
 | bge-reranker-v2-m3, fine-tuned | 0.733 [0.690, 0.774] | +0.241 [+0.199, +0.282] | 0.801 [0.793, 0.810] | +0.222 [+0.211, +0.233] |
+
+### The 20 queries where BM25 fails most
+
+How many of them have an nDCG@10 that is at least 0.2 higher than with BM25. The groups are explained at the end of the
+page. These queries were picked because BM25 is bad at them, so almost any other method looks good here.
+
+| Kind of failure | Queries | BGE-M3 | Hybrid, BM25 + BGE-M3 | bge-reranker-v2-m3 | bge-reranker-v2-m3, fine-tuned |
+| --- | --- | --- | --- | --- | --- |
+| Other words for the same thing | 5 | 4 | 3 | 3 | 5 |
+| "Without" | 4 | 2 | 1 | 3 | 3 |
+| Misspelled words | 4 | 2 | 2 | 3 | 3 |
+| Very short query or doubtful grade | 4 | 1 | 1 | 1 | 2 |
+| Accessory or related product first | 2 | 1 | 1 | 2 | 2 |
+| Another way to write a size | 1 | 0 | 0 | 1 | 1 |
+| All | 20 | 10 | 8 | 13 | 16 |
 
 ### Time to rerank 50 products for one query
 
@@ -351,6 +490,14 @@ Two limits of this list:
 - Some grades look wrong. For a few "without" queries, products that do have the unwanted feature are graded
   Exact. A better method can therefore gain less on these queries than one would expect.
 
-Semantic search in Phase 2 should help most with other words, and probably with misspellings. "Without" may stay
-hard, because embeddings also place "with" and "without" close together. The `dev` table above shows that the
-embedding models do help on "without" queries, but these stay much harder than the others.
+Phase 2 improved most of them: with the fine-tuned reranker, 16 of the 20 queries have a clearly better nDCG@10. It helps
+in every group. "Without" queries stay harder than the others, even though the reranker gains most there.
+
+## Is the fine-tuned reranker worse in the whole catalogue?
+
+Its Recall@10 on `dev` is slightly lower than without fine-tuning, but more of its first ten products have no grade and
+count as misses. To see if these are good products, Claude, the coding assistant of this project, judged the ungraded
+products that only one of the two rerankers had in its top 10, for 20 random home and kitchen queries of `dev`, without
+seeing which reranker had chosen them. 21 of 60 from the untuned model fit the query, and 21 of 72 from the fine-tuned
+one. The missing grades therefore do not explain the small loss. It is much smaller than the gain on the graded products,
+so the fine-tuned reranker is used.

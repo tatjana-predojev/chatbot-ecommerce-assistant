@@ -33,7 +33,7 @@ accurate.
 - `data/`, `runs/`: downloaded data, derived tables and cached scores. Git-ignored.
 - `results/`: committed summaries and figures (numbers only, no product or review text).
 - `tests/`: pytest, on small invented examples.
-- `docs/phase<N>.md`: phase specs. Done: `docs/phase1.md`. Now: `docs/phase2.md`.
+- `docs/phase<N>.md`: phase specs. Done: `docs/phase1.md`, `docs/phase2.md`.
 
 ## Commands
 
@@ -55,13 +55,13 @@ accurate.
 - `uv run eval/rerank.py --method <random|bm25_title|bm25_full|bge_m3|qwen3_emb|openai_small|hybrid|bge_rerank|qwen3_rerank|bge_rerank_ft> --split dev`:
   score the graded products. Add `--segment <home_kitchen|other|unknown>` to report only those queries. The embedding
   models need their vectors, `hybrid` needs the runs of `bm25_full` and `bge_m3`, the rerankers need their scores from
-  `pipeline/rerank.py`, and they all refuse `test` until Step 9 of Phase 2.
+  `pipeline/rerank.py`. The final `test` runs of Phases 1 and 2 exist and must not be used to choose anything.
 - `uv run eval/retrieve.py --method <bm25_title|bm25_full|bge_m3|hybrid|bge_rerank|qwen3_rerank|bge_rerank_ft>`: search all US products (`dev` only).
   `bge_m3` needs the vectors of `--products all` and takes about a minute. `hybrid` needs the runs of `bm25_full` and
   `bge_m3`. The rerankers sort the top 50 of `hybrid` and need the scores of `--pairs top50`.
-- `uv run pipeline/rerank.py --model <bge_rerank|qwen3_rerank|bge_rerank_ft> --pairs <graded|top50>`: score pairs of a `dev` query and
-  a product into `runs/rerankers/<model>/`. Works like `pipeline/embed.py`: shows the cost, `--yes` starts the paid
-  Modal job, `--smoke` checks and measures the model first.
+- `uv run pipeline/rerank.py --model <bge_rerank|qwen3_rerank|bge_rerank_ft> --pairs <graded|top50>`: score pairs of a
+  query and a product into `runs/rerankers/<model>/`. Works like `pipeline/embed.py`: shows the cost, `--yes` starts the
+  paid Modal job, `--smoke` checks and measures the model first. `--split test` was only for the final numbers.
 - `uv run pipeline/train.py`: fine-tune `bge_rerank` on the `train` queries as `bge_rerank_ft`, which is stored on the
   Modal Volume `shop-models`. `--smoke` trains 200 steps first, `--yes` starts or continues the paid run (3 hours, $3.21),
   `--clean` deletes the training pairs and checkpoints on Modal. Writes `results/reranker_training.json`.
@@ -72,6 +72,8 @@ accurate.
 - `uv run eval/german.py`: compare the methods on the German `dev` queries and on those translated back to English. In
   this order: `pipeline/embed.py --model bge_m3 --german --yes`, `eval/german.py`, `pipeline/rerank.py --model
   <bge_rerank|bge_rerank_ft> --queries <german|back> --yes`, and `eval/german.py` again.
+- `uv run eval/latency_query.py --part <qdrant|l4|openai|cpu>`: time to embed or translate a query and to search in
+  Qdrant. `l4` and `openai` are paid (about a cent). `cpu` needs `uv run --group cpu` and downloads BGE-M3 (2.3 GB).
 - `docker compose up -d`: start Qdrant on `localhost:6333`, with its storage in `data/qdrant/`. `docker compose stop`
   stops it. Tests that need Qdrant are skipped if it is not running.
 - `uv run pipeline/index.py`: load the collections `catalogue` and `all_products` into Qdrant (about 8 minutes).
