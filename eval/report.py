@@ -31,6 +31,7 @@ DEV_METHODS = {
     "hybrid": "Hybrid, BM25 + BGE-M3",
     "bge_rerank": "bge-reranker-v2-m3",
     "qwen3_rerank": "Qwen3-Reranker-0.6B",
+    "bge_rerank_ft": "bge-reranker-v2-m3, fine-tuned",
 }
 # The paired differences shown on dev: first method minus second method.
 DEV_PAIRS = [
@@ -47,6 +48,8 @@ DEV_PAIRS = [
     ("qwen3_rerank", "bm25_full"),
     ("qwen3_rerank", "bge_m3"),
     ("qwen3_rerank", "bge_rerank"),
+    ("bge_rerank_ft", "bge_m3"),
+    ("bge_rerank_ft", "bge_rerank"),
 ]
 RETRIEVAL_METHODS = {
     "bm25_title": RERANK_METHODS["bm25_title"],
@@ -61,6 +64,7 @@ RETRIEVAL_PAIRS = [
     ("bge_rerank", "hybrid"),
     ("qwen3_rerank", "hybrid"),
     ("qwen3_rerank", "bge_rerank"),
+    ("bge_rerank_ft", "bge_rerank"),
 ]
 DEVICES = {"l4": "Nvidia L4", "cpu": "Laptop CPU"}
 BASELINE = "bm25_title"
@@ -119,7 +123,7 @@ def pair_table(
 
 def latency_table(runs_dir: Path) -> str:
     rows = []
-    for name in rerankers.RERANKERS:
+    for name in latency.MODELS:
         row = [DEV_METHODS[name]]
         for device in DEVICES:
             path = latency.result_path(name, device, runs_dir)
@@ -230,6 +234,18 @@ def best_reranked(candidates: pl.DataFrame, judgments: pl.DataFrame, depth: int 
     return metrics.retrieval_metrics(found, judgments, ks=(10,))["recall@10"]
 
 
+def grade_table(found: dict[str, pl.DataFrame], judgments: pl.DataFrame, k: int = 10) -> str:
+    """Which grades the first k results have, on average over all results, and how many have no grade."""
+    grades = {"E": "Exact", "S": "Substitute", "C": "Complement", "I": "Irrelevant"}
+    rows = []
+    for method, run in found.items():
+        top = metrics.rank(run).group_by("query_id", maintain_order=True).head(k)
+        labels = top.join(judgments.select(*rerankers.KEY, "label"), on=rerankers.KEY, how="left")["label"]
+        shares = [(labels == grade).sum() / top.height for grade in grades]
+        rows.append([RETRIEVAL_METHODS[method], *(f"{share:.1%}" for share in (*shares, 1 - sum(shares)))])
+    return table([f"Share of the top {k}", *grades.values(), "No grade"], rows)
+
+
 def group_table(groups: dict[str, tuple[pl.DataFrame, pl.DataFrame]], method: str) -> str:
     """nDCG@10 of a method and of a random order, for each group of queries."""
     rows = []
@@ -332,6 +348,8 @@ is therefore rough.
 
 {latency_table(runs_dir)}
 
+The fine-tuned model has the same size as bge-reranker-v2-m3, so it was not measured again.
+
 ## Searching all US products, `dev`
 
 A rough guide only, and not comparable with the tables above. Most of the 1.2 million products have no grade
@@ -344,6 +362,13 @@ for the query and count as misses, even if they fit.
 
 A reranker only changes the order inside the top {RERANK_DEPTH}, so it cannot change Recall@100. Its Recall@10 cannot be higher
 than {highest_reranked.mean():.3f}, which a perfect order of these {RERANK_DEPTH} products would reach.
+
+### Grades of the first ten results
+
+Products without a grade count as misses in the recall, so a method that puts more of them first gets a lower recall,
+whether they fit the query or not.
+
+{grade_table({method: found[method] for method in ("hybrid", *rerankers.RERANKERS)}, dev)}
 
 ### Do BM25 and the embeddings find the same products?
 

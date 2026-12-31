@@ -55,7 +55,7 @@ def load_model(repo: str, revision: str, padding_side: str, instruction: str, de
     prompts = {"prompts": {"shop": instruction}, "default_prompt_name": "shop"} if instruction else {}
     return CrossEncoder(
         repo,
-        revision=revision,
+        revision=revision or None,  # a model trained here is a folder without a revision
         device=device,
         max_length=LIBRARY_LIMIT,
         model_kwargs={"dtype": torch.float16 if device == "cuda" else torch.float32},

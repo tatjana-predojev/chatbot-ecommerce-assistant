@@ -7,6 +7,13 @@ import pytest
 from eval import latency, metrics, report
 
 
+def test_grades_of_the_first_results() -> None:
+    judgments = pl.DataFrame({"query_id": [1, 1, 1], "product_id": ["a", "b", "c"], "label": ["E", "S", "I"]})
+    found = pl.DataFrame({"query_id": [1] * 5, "product_id": list("axbyc"), "score": [5.0, 4.0, 3.0, 2.0, 1.0]})
+    row = report.grade_table({"hybrid": found}, judgments, k=4).splitlines()[-1]
+    assert row.endswith("| 25.0% | 25.0% | 0.0% | 0.0% | 50.0% |")
+
+
 def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
     """Queries 1 and 2 are in test, 3 and 4 are in dev. Each has an Exact product "e" and an Irrelevant one "i"."""
     judgments = pl.DataFrame(
@@ -28,10 +35,10 @@ def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
     # On dev, bm25_full is right for query 4 only, which does not have the word "without".
     # The embedding models: bge_m3 is right for query 3 only, the others for both.
     dev_good = {"random": set(), "bm25_full": {4}, "bge_m3": {3}, "qwen3_emb": {3, 4}, "openai_small": {3, 4}, "hybrid": {3, 4}}
-    dev_good |= {"bge_rerank": {4}, "qwen3_rerank": {3, 4}}
+    dev_good |= {"bge_rerank": {4}, "qwen3_rerank": {3, 4}, "bge_rerank_ft": {3, 4}}
     for method, good in dev_good.items():
         metrics.write_run(run(good, (3, 4)), metrics.rerank_run_path(method, "dev", runs_dir))
-    for method in ("bm25_title", "bm25_full", "bge_m3", "hybrid", "bge_rerank", "qwen3_rerank"):
+    for method in ("bm25_title", "bm25_full", "bge_m3", "hybrid", "bge_rerank", "qwen3_rerank", "bge_rerank_ft"):
         metrics.write_run(run({3, 4}, (3, 4)), metrics.retrieval_run_path(method, "dev", runs_dir))
     for method in ("bge_rerank", "qwen3_rerank"):
         for device, seconds in (("l4", 0.5), ("cpu", 20.0)):

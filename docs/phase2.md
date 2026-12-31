@@ -40,9 +40,10 @@ Phase 1 gives the numbers to beat (BM25 on title, brand, color and bullets):
   stopped.
 - **Record how each result was made:** model name, Hugging Face revision, maximum length, instruction, library
   versions, GPU seconds and cost, in a JSON file next to the vectors or run.
-- **Budget: at most $6 on Modal (inside the free $30 a month) and $1 on OpenAI.** Prices on 29 December 2026:
-  L4 $0.000206 per second, CPU core $0.0000131 per second, memory $0.00000222 per GiB per second,
-  `text-embedding-3-small` $0.02 per million tokens. Stop and ask if an estimate goes over a limit.
+- **Budget: at most $10 on Modal (inside the free $30 a month; raised from $6 before Step 7) and $1 on
+  OpenAI.** Prices on 29 December 2026: L4 $0.000206 per second, CPU core $0.0000131 per second, memory
+  $0.00000222 per GiB per second, `text-embedding-3-small` $0.02 per million tokens. Stop and ask if an
+  estimate goes over a limit.
 
 ## Step 1: Embed the graded products
 

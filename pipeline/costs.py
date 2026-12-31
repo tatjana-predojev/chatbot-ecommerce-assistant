@@ -3,13 +3,13 @@
 import json
 from pathlib import Path
 
-BUDGET_USD = {"openai": 1.0, "modal": 6.0}
+BUDGET_USD = {"openai": 1.0, "modal": 10.0}
 
 
 def spent(folder: Path) -> float:
-    """The recorded cost in USD of all jobs, smoke tests and GPU measurements in a folder."""
+    """The recorded cost in USD of all jobs, smoke tests, GPU measurements and training runs in a folder."""
     lines = [line for path in folder.rglob("jobs.jsonl") for line in path.read_text().splitlines()]
-    single = [path.read_text() for name in ("smoke.json", "latency_l4.json") for path in folder.rglob(name)]
+    single = [path.read_text() for name in ("smoke.json", "latency_l4.json", "training.json") for path in folder.rglob(name)]
     return sum(json.loads(record)["usd"] for record in (*lines, *single))
 
 
@@ -18,7 +18,9 @@ def openai_spent(data_dir: Path) -> float:
 
 
 def modal_spent(data_dir: Path, runs_dir: Path) -> float:
-    return spent(data_dir / "vectors") - openai_spent(data_dir) + spent(runs_dir / "rerankers")
+    return spent(data_dir / "vectors") - openai_spent(data_dir) + sum(
+        spent(runs_dir / name) for name in ("rerankers", "training")
+    )
 
 
 def check_budget(provider: str, already: float, usd: float) -> None:

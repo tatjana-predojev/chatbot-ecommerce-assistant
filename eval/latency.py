@@ -18,6 +18,8 @@ from search import rerankers, text
 # The CPU needs 40 to 90 seconds per query, so 50 queries with both models would take almost two hours.
 QUERIES = {"l4": 50, "cpu": 10}
 WARM_UP = {"l4": 5, "cpu": 1}
+# The tuned model has the same size as bge_rerank, so it needs the same time.
+MODELS = [name for name in rerankers.RERANKERS if name != "bge_rerank_ft"]
 
 
 def result_path(name: str, device: str, runs_dir: Path) -> Path:
@@ -57,7 +59,7 @@ def measure_gpu(name: str, queries: list[list[tuple[str, str]]]) -> dict[str, ob
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--model", required=True, choices=list(rerankers.RERANKERS))
+    parser.add_argument("--model", required=True, choices=MODELS)
     parser.add_argument("--device", required=True, choices=list(WARM_UP))
     parser.add_argument("--queries", type=int, help="on the CPU: another number than 10")
     parser.add_argument("--yes", action="store_true", help="start the paid measurement on the L4")

@@ -30,6 +30,8 @@ RERANKERS = {
         "left",
         "Given a shopping search query, judge whether the product matches the query",
     ),
+    # bge_rerank after `pipeline/train.py`. The model is on the Modal Volume `shop-models`, not on Hugging Face.
+    "bge_rerank_ft": Reranker("/models/bge_rerank_ft", ""),
 }
 
 
