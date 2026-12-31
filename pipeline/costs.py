@@ -4,12 +4,14 @@ import json
 from pathlib import Path
 
 BUDGET_USD = {"openai": 1.0, "modal": 10.0}
+# Files that hold the cost of one job.
+SINGLE = ("smoke.json", "latency_l4.json", "latency_openai.json", "training.json")
 
 
 def spent(folder: Path) -> float:
     """The recorded cost in USD of all jobs, smoke tests, GPU measurements and training runs in a folder."""
     lines = [line for path in folder.rglob("jobs.jsonl") for line in path.read_text().splitlines()]
-    single = [path.read_text() for name in ("smoke.json", "latency_l4.json", "training.json") for path in folder.rglob(name)]
+    single = [path.read_text() for name in SINGLE for path in folder.rglob(name)]
     return sum(json.loads(record)["usd"] for record in (*lines, *single))
 
 

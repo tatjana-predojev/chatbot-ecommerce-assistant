@@ -81,6 +81,16 @@ class Embedder:
         return {"vectors": vectors, "gpu_seconds": self._seconds()}
 
     @modal.method()
+    def latency(self, queries: list[str], instruction: str) -> dict:
+        """Milliseconds to embed each query, one at a time."""
+        times = []
+        for query in queries:
+            start = time.perf_counter()
+            self._encode([query], instruction)
+            times.append(1000 * (time.perf_counter() - start))
+        return {"times": times, "gpu_seconds": self._seconds()}
+
+    @modal.method()
     def smoke(self, texts: list[str], repeated: int) -> dict:
         """Measure the speed, count the tokens, and embed the first `repeated` texts again one by one."""
         start = time.monotonic()

@@ -5,8 +5,9 @@ import numpy as np
 import polars as pl
 import pytest
 
-from eval import rerank
-from search import embeddings, rerankers
+from eval import rerank, retrieve
+from pipeline import rerank as pipeline_rerank
+from search import embeddings
 
 JUDGMENTS = pl.DataFrame({"query_id": [7, 7, 8, 7], "product_id": ["p1", "p2", "p1", "p3"]})
 
@@ -31,12 +32,10 @@ def test_a_missing_vector_is_an_error(tmp_path: Path) -> None:
         rerank.score_with_vectors(JUDGMENTS, tmp_path)
 
 
-@pytest.mark.parametrize("split", ["test", "train"])
-@pytest.mark.parametrize("method", [*embeddings.MODELS, "hybrid", *rerankers.RERANKERS])
-def test_new_methods_are_scored_on_dev_only(
-    method: str, split: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(sys, "argv", ["rerank.py", "--method", method, "--split", split])
+def test_searching_all_products_is_only_scored_on_dev(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sys, "argv", ["retrieve.py", "--method", "bge_m3", "--split", "test"])
     with pytest.raises(SystemExit):
-        rerank.main()
-    assert "dev only" in capsys.readouterr().err
+        retrieve.main()
+    monkeypatch.setattr(sys, "argv", ["rerank.py", "--model", "bge_rerank", "--split", "test", "--pairs", "top50"])
+    with pytest.raises(SystemExit):
+        pipeline_rerank.main()

@@ -15,7 +15,7 @@ from eval import hybrid, metrics, retrieve
 from eval.rerank import get_scorer
 from search import rerankers
 
-SPLIT = "dev"  # test waits for the final numbers of Phase 2
+SPLIT = "dev"  # for every choice. test is only for the final numbers, and only on the graded products
 VARIANTS = {"german": "German", "back": "Translated back to English"}  # also the columns of queries.parquet
 FIRST = (hybrid.KEYWORD, hybrid.DENSE, hybrid.METHOD)  # in this order, because hybrid needs the other two
 RERANKERS = ("bge_rerank", "bge_rerank_ft")
@@ -52,8 +52,8 @@ def replace_queries(judgments: pl.DataFrame, queries: pl.DataFrame, variant: str
     )
 
 
-def load_judgments(variant: str, data_dir: Path) -> pl.DataFrame:
-    judgments = pl.read_parquet(data_dir / "esci" / "judgments.parquet").filter(pl.col("split") == SPLIT)
+def load_judgments(variant: str, data_dir: Path, split: str = SPLIT) -> pl.DataFrame:
+    judgments = pl.read_parquet(data_dir / "esci" / "judgments.parquet").filter(pl.col("split") == split)
     return replace_queries(judgments, load_queries(data_dir), variant)
 
 
@@ -62,17 +62,19 @@ def dense_reranked_path(method: str, folder: Path) -> Path:
     return metrics.retrieval_run_path(f"{hybrid.DENSE}_{method}", SPLIT, folder)
 
 
-def write_runs(variant: str, data_dir: Path, runs_dir: Path) -> None:
+def write_runs(variant: str, split: str, data_dir: Path, runs_dir: Path) -> None:
     """Score and search with every method whose run is missing and whose scores exist."""
-    judgments, folder = load_judgments(variant, data_dir), variant_dir(variant, runs_dir)
+    judgments, folder = load_judgments(variant, data_dir, split), variant_dir(variant, runs_dir)
     for method in METHODS:
-        if method in RERANKERS and not rerankers.stored(rerankers.folder(method, folder)).height:
+        if method in RERANKERS and rerankers.missing(judgments, rerankers.folder(method, folder)).height:
             print(f"{variant}: no scores of {method} yet")
             continue
-        path = metrics.rerank_run_path(method, SPLIT, folder)
+        path = metrics.rerank_run_path(method, split, folder)
         if not path.exists():
-            scorer = get_scorer(method, SPLIT, data_dir, folder, query_folder(variant))
+            scorer = get_scorer(method, split, data_dir, folder, query_folder(variant))
             metrics.write_run(scorer(judgments), path)
+        if split != SPLIT:
+            continue
         path = metrics.retrieval_run_path(method, SPLIT, folder)
         if not path.exists():
             run = retrieve.search_run(method, judgments, SPLIT, data_dir, folder, query_folder(variant))
@@ -85,22 +87,25 @@ def write_runs(variant: str, data_dir: Path, runs_dir: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--split", default=SPLIT, choices=["dev", "test"], help="test: only for the final numbers")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
     parser.add_argument("--runs-dir", type=Path, default=Path("runs"))
     args = parser.parse_args()
     for variant in VARIANTS:
-        write_runs(variant, args.data_dir, args.runs_dir)
-        judgments, folder = load_judgments(variant, args.data_dir), variant_dir(variant, args.runs_dir)
-        print(f"{variant}, {judgments['query_id'].n_unique()} {SPLIT} queries")
+        write_runs(variant, args.split, args.data_dir, args.runs_dir)
+        judgments = load_judgments(variant, args.data_dir, args.split)
+        folder = variant_dir(variant, args.runs_dir)
+        print(f"{variant}, {judgments['query_id'].n_unique()} {args.split} queries")
         for method in METHODS:
-            if not metrics.rerank_run_path(method, SPLIT, folder).exists():
+            path = metrics.rerank_run_path(method, args.split, folder)
+            if not path.exists():
                 continue
-            ranking = metrics.rerank_metrics(
-                metrics.read_run(metrics.rerank_run_path(method, SPLIT, folder)), judgments
-            )
-            found = metrics.read_run(metrics.retrieval_run_path(method, SPLIT, folder))
-            recall = metrics.retrieval_metrics(found, judgments)
-            values = [ranking["ndcg"], ranking["ndcg@10"], recall["recall@10"], recall["recall@100"]]
+            ranking = metrics.rerank_metrics(metrics.read_run(path), judgments)
+            values = [ranking["ndcg"], ranking["ndcg@10"]]
+            if args.split == SPLIT:
+                found = metrics.read_run(metrics.retrieval_run_path(method, SPLIT, folder))
+                recall = metrics.retrieval_metrics(found, judgments)
+                values += [recall["recall@10"], recall["recall@100"]]
             print(f"  {method:14}", *(f"{value.mean():.3f}" for value in values))
 
 
