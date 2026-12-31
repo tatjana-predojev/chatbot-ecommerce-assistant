@@ -1,0 +1,36 @@
+{
+  "model": "gpt-6-luna",
+  "reasoning_effort": {
+    "german": "low",
+    "english": "none"
+  },
+  "checks": {
+    "dev": {
+      "queries": 190,
+      "failed_first": 0,
+      "reasons": {},
+      "dropped": 0,
+      "kept": 190,
+      "identical_to_english": 7,
+      "back_identical_to_english": 48,
+      "back_number_missing": 0
+    },
+    "test": {
+      "queries": 300,
+      "failed_first": 1,
+      "reasons": {
+        "number missing": 1
+      },
+      "dropped": 0,
+      "kept": 300,
+      "identical_to_english": 9,
+      "back_identical_to_english": 78,
+      "back_number_missing": 1
+    }
+  },
+  "usd": 0.0283,
+  "versions": {
+    "openai": "3.76.1"
+  },
+  "date": "2026-12-31T10:05:48+00:00"
+}

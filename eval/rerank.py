@@ -32,7 +32,7 @@ def score_with_index(judgments: pl.DataFrame, index: bm25.BM25Index) -> pl.DataF
     return pl.concat(parts)
 
 
-def score_with_vectors(judgments: pl.DataFrame, folder: Path) -> pl.DataFrame:
+def score_with_vectors(judgments: pl.DataFrame, folder: Path, query_folder: str = "queries") -> pl.DataFrame:
     """The cosine similarity of each query and product, from the vectors stored in a model's folder."""
     rows = judgments.select("query_id", "product_id")
     scores = np.empty(rows.height, dtype=np.float32)
@@ -42,19 +42,21 @@ def score_with_vectors(judgments: pl.DataFrame, folder: Path) -> pl.DataFrame:
     for start in range(0, rows.height, block):
         part = slice(start, start + block)
         # Normalised again, because rounding to float16 changes the length a little.
-        queries = embeddings.normalise(embeddings.load(folder / "queries", query_ids[part]))
+        queries = embeddings.normalise(embeddings.load(folder / query_folder, query_ids[part]))
         products = embeddings.normalise(embeddings.load(folder / "products", product_ids[part]))
         scores[part] = (queries * products).sum(axis=1)
     return rows.with_columns(score=pl.Series(scores))
 
 
-def get_scorer(method: str, split: str, data_dir: Path, runs_dir: Path) -> Scorer:
+def get_scorer(
+    method: str, split: str, data_dir: Path, runs_dir: Path, query_folder: str = "queries"
+) -> Scorer:
     if method == "random":
         return score_random
     if method == hybrid.METHOD:
         return lambda _: hybrid.rerank_run(split, runs_dir)
     if method in embeddings.MODELS:
-        return lambda judgments: score_with_vectors(judgments, data_dir / "vectors" / method)
+        return lambda judgments: score_with_vectors(judgments, data_dir / "vectors" / method, query_folder)
     if method in rerankers.RERANKERS:
         return lambda judgments: rerankers.load(judgments, rerankers.folder(method, runs_dir))
     return lambda judgments: score_with_index(

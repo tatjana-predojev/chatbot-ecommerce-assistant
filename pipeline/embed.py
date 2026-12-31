@@ -17,6 +17,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
+from eval import german
 from eval.metrics import SEED
 from pipeline import costs
 from search import embeddings, text
@@ -45,6 +46,30 @@ def load_queries(data_dir: Path) -> pl.DataFrame:
     judgments = pl.read_parquet(data_dir / "esci" / "judgments.parquet").filter(pl.col("split") != "train")
     queries = judgments.select("query_id", "query").unique().sort("query_id")
     return queries.select(id=pl.col("query_id").cast(pl.String), text="query")
+
+
+def embed_german(name: str, data_dir: Path, runs_dir: Path, start: bool) -> None:
+    """Embed the translated dev and test queries, each variant in its own folder."""
+    queries = german.load_queries(data_dir)
+    folder = data_dir / "vectors" / name
+    tables = {
+        folder / german.query_folder(variant): queries.select(id=pl.col("query_id").cast(pl.String), text=variant)
+        for variant in german.VARIANTS
+    }
+    todo = pl.concat([missing_rows(table, path) for path, table in tables.items()])
+    print(f"{name}: {todo.height:,} translated queries are missing")
+    if todo.is_empty():
+        return
+    usd = estimate_usd(name, todo["text"], folder)
+    if usd is None:
+        raise SystemExit("run --smoke first, to know the cost")
+    costs.check_budget("modal", costs.modal_spent(data_dir, runs_dir), usd)
+    if not start:
+        print("add --yes to start")
+        return
+    with modal_embedder(name) as embed:
+        for path, table in tables.items():
+            embed_missing(table, path, embed, embeddings.MODELS[name].query_instruction)
 
 
 def missing_rows(table: pl.DataFrame, folder: Path) -> pl.DataFrame:
@@ -198,6 +223,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True, choices=list(embeddings.MODELS))
     parser.add_argument("--products", default="graded", choices=["graded", "all"])
+    parser.add_argument("--german", action="store_true", help="embed only the queries of pipeline/german.py")
     parser.add_argument("--smoke", action="store_true", help="measure an open model on 2,000 products and stop")
     parser.add_argument("--yes", action="store_true", help="start the paid job")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
@@ -214,6 +240,12 @@ def main() -> None:
         if not path.exists():
             path.write_text(json.dumps(smoke(args.model, args.data_dir), indent=2))
         print(path.read_text())
+        return
+
+    if args.german:
+        if args.model != embeddings.BEST_OPEN:
+            parser.error(f"--german is for {embeddings.BEST_OPEN}, the model used for search")
+        embed_german(args.model, args.data_dir, args.runs_dir, args.yes)
         return
 
     products, queries = load_products(args.data_dir, args.products), load_queries(args.data_dir)

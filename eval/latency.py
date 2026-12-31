@@ -30,7 +30,7 @@ def sample_queries(data_dir: Path, runs_dir: Path, count: int) -> list[list[tupl
     """The query and the texts of its 50 best products in hybrid search, for random dev queries."""
     judgments = rerank.dev_judgments(data_dir)
     chosen = judgments.select("query_id").unique().sort("query_id").sample(count, seed=metrics.SEED, shuffle=True)
-    pairs = rerank.hybrid_top(runs_dir).join(chosen, on="query_id", how="semi", maintain_order="left")
+    pairs = rerank.search_top(runs_dir).join(chosen, on="query_id", how="semi", maintain_order="left")
     table = rerank.add_texts(pairs, judgments, data_dir)
     return [rerank.as_pairs(group) for _, group in table.group_by("query_id", maintain_order=True)]
 

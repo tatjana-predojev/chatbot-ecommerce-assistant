@@ -4,7 +4,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from eval import latency, metrics, report
+from eval import german, latency, metrics, report
 
 
 def test_grades_of_the_first_results() -> None:
@@ -14,8 +14,10 @@ def test_grades_of_the_first_results() -> None:
     assert row.endswith("| 25.0% | 25.0% | 0.0% | 0.0% | 50.0% |")
 
 
-def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Queries 1 and 2 are in test, 3 and 4 are in dev. Each has an Exact product "e" and an Irrelevant one "i"."""
+def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame, pl.DataFrame, dict]:
+    """Query 3 is also translated.
+
+    Queries 1 and 2 are in test, 3 and 4 are in dev. Each has an Exact product "e" and an Irrelevant one "i"."""
     judgments = pl.DataFrame(
         [
             {"query_id": q, "query": "x Without y" if q == 3 else "withouts", "product_id": p, "label": label, "gain": gain, "split": split}
@@ -53,7 +55,18 @@ def make_inputs(runs_dir: Path) -> tuple[pl.DataFrame, pl.DataFrame]:
         "hybrid": {"recall@10": 0.25, "recall@100": 0.5, "median_ms": 7.0, "p95_ms": 9.0},
     }
     (runs_dir / "qdrant_dev.json").write_text(json.dumps(result))
-    return judgments, segments
+    # In German, only the rerankers are right. Translated back, every method is.
+    for variant in german.VARIANTS:
+        folder = german.variant_dir(variant, runs_dir)
+        for method in german.METHODS:
+            good = {3} if variant == "back" or method in german.RERANKERS else set()
+            metrics.write_run(run(good, (3,)), metrics.rerank_run_path(method, "dev", folder))
+            metrics.write_run(run({3}, (3,)), metrics.retrieval_run_path(method, "dev", folder))
+            if method in german.RERANKERS:
+                metrics.write_run(run({3}, (3,)), german.dense_reranked_path(method, folder))
+    queries = pl.DataFrame({"query_id": [3], "query": ["x Without y"], "german": ["x ohne y"], "back": ["x lacking y"]})
+    check = {"queries": 2, "failed_first": 1, "dropped": 1, "kept": 1, "identical_to_english": 0}
+    return judgments, segments, queries, {"model": "some-model", "checks": {"dev": check}}
 
 
 def test_table_numbers(tmp_path: Path) -> None:
@@ -87,6 +100,16 @@ def test_table_numbers(tmp_path: Path) -> None:
     assert f"| BGE-M3 | {right} | {wrong} |" in without
 
 
+def test_german_table(tmp_path: Path) -> None:
+    text = report.build_tables(*make_inputs(tmp_path), tmp_path).split("## German home and kitchen queries, `dev`")[1]
+    assert "| `dev` | 2 | 1 | 1 | 1 | 0 |" in text
+    right, wrong = "1.000 [1.000, 1.000]", "0.631 [0.631, 0.631]"
+    # German, translated back, English (bge_m3 is right for query 3), and the first minus the last.
+    assert f"| BGE-M3 | {wrong} | {right} | {right} | -0.369 [-0.369, -0.369] |" in text
+    assert "| BGE-M3: translated back - German | +0.369 [+0.369, +0.369] |" in text
+    assert "| Not the same as the original after translating back | 1 | +0.000 [+0.000, +0.000] |" in text
+
+
 def test_overlap_by_hand() -> None:
     judgments = pl.DataFrame(
         {
@@ -112,10 +135,10 @@ def test_best_order_of_the_top_by_hand() -> None:
 
 
 def test_a_missing_run_names_the_command(tmp_path: Path) -> None:
-    judgments, segments = make_inputs(tmp_path)
+    inputs = make_inputs(tmp_path)
     metrics.rerank_run_path("bm25_full", "test", tmp_path).unlink()
     with pytest.raises(SystemExit, match="eval/rerank.py --method bm25_full --split test"):
-        report.build_tables(judgments, segments, tmp_path)
+        report.build_tables(*inputs, tmp_path)
 
 
 def test_replacing_the_tables_keeps_the_handwritten_text() -> None:

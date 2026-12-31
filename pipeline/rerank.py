@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 
-from eval import hybrid, metrics
+from eval import german, hybrid, metrics
 from pipeline import costs
 from search import embeddings, rerankers, text
 
@@ -47,13 +47,19 @@ def dev_judgments(data_dir: Path) -> pl.DataFrame:
     return pl.read_parquet(data_dir / "esci" / "judgments.parquet").filter(pl.col("split") == "dev")
 
 
-def hybrid_top(runs_dir: Path, depth: int = TOP) -> pl.DataFrame:
-    """The first products of hybrid search in the whole catalogue, for each dev query."""
-    path = metrics.retrieval_run_path(hybrid.METHOD, "dev", runs_dir)
+def search_top(runs_dir: Path, method: str = hybrid.METHOD, depth: int = TOP) -> pl.DataFrame:
+    """The first products of a search in the whole catalogue, for each dev query."""
+    path = metrics.retrieval_run_path(method, "dev", runs_dir)
     if not path.exists():
-        raise SystemExit(f"{path} does not exist. Create it with `uv run eval/retrieve.py --method hybrid`.")
+        raise SystemExit(f"{path} does not exist. Create it with `uv run eval/retrieve.py --method {method}`, or eval/german.py.")
     ranked = metrics.rank(metrics.read_run(path))
     return ranked.group_by("query_id", maintain_order=True).head(depth).select(rerankers.KEY)
+
+
+def translated_pairs(judgments: pl.DataFrame, folder: Path) -> pl.DataFrame:
+    """The graded products, and the best 50 of hybrid search and of BGE-M3 alone, each pair once."""
+    parts = [judgments.select(rerankers.KEY), *(search_top(folder, method) for method in (hybrid.METHOD, hybrid.DENSE))]
+    return pl.concat(parts).unique(maintain_order=True)
 
 
 def add_texts(pairs: pl.DataFrame, judgments: pl.DataFrame, data_dir: Path) -> pl.DataFrame:
@@ -137,6 +143,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", required=True, choices=list(rerankers.RERANKERS))
     parser.add_argument("--pairs", default="graded", choices=["graded", "top50"])
+    parser.add_argument("--queries", default="english", choices=["english", *german.VARIANTS])
     parser.add_argument("--smoke", action="store_true", help="check the model and measure its speed, and stop")
     parser.add_argument("--yes", action="store_true", help="start the paid job")
     parser.add_argument("--data-dir", type=Path, default=Path("data"))
@@ -154,7 +161,13 @@ def main() -> None:
         print(smoke_path.read_text())
         return
 
-    pairs = judgments.select(rerankers.KEY) if args.pairs == "graded" else hybrid_top(args.runs_dir)
+    pairs = judgments.select(rerankers.KEY) if args.pairs == "graded" else search_top(args.runs_dir)
+    if args.queries != "english":
+        folder = german.variant_dir(args.queries, args.runs_dir)
+        judgments = german.load_judgments(args.queries, args.data_dir)
+        path = rerankers.folder(args.model, folder)
+        embeddings.check_settings(path, rerankers.settings(args.model))
+        pairs = translated_pairs(judgments, folder)
     todo = rerankers.missing(pairs, path)
     print(f"{args.model}: {todo.height:,} of {pairs.height:,} pairs are missing")
     if todo.is_empty():

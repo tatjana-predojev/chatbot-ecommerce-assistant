@@ -11,7 +11,7 @@ from pathlib import Path
 
 import polars as pl
 
-from eval import hybrid, latency, metrics, qdrant
+from eval import german, hybrid, latency, metrics, qdrant
 from eval.rerank import filter_segment
 from eval.retrieve import DEPTH, RERANK_DEPTH
 from search import fusion, rerankers
@@ -71,6 +71,7 @@ BASELINE = "bm25_title"
 CHOSEN = "bm25_full"  # the BM25 input chosen on dev, used to compare groups of queries
 RERANK_METRICS = {"ndcg": "nDCG", "ndcg@10": "nDCG@10", "mrr": "MRR"}
 RECALL_METRICS = {"recall@10": "Recall@10", "recall@100": "Recall@100"}
+SETUP_METRICS = (("ndcg", "ndcg@10"), ("recall@10", "recall@100"))  # of the graded products, and of all products
 SEGMENTS = {"home_kitchen": "Home and kitchen", "other": "Other categories"}
 
 START = "<!-- tables: written by eval/report.py, do not edit -->"
@@ -203,6 +204,141 @@ Hybrid search in Qdrant with this value has a Recall@10 of {both["recall@10"]:.3
 for 100 products."""
 
 
+def german_results(
+    judgments: pl.DataFrame, queries: pl.DataFrame, runs_dir: Path
+) -> dict[str, dict[str, tuple[pl.DataFrame, pl.DataFrame]]]:
+    """For English and each translation: method -> ranking and recall per query, for the translated dev queries.
+
+    The rerankers appear once more as `bge_m3+<name>`, where they sort the top 50 of BGE-M3 alone.
+    """
+    dev = judgments.join(queries, on="query_id", how="semi")
+    results: dict[str, dict[str, tuple[pl.DataFrame, pl.DataFrame]]] = {}
+    for variant in ("english", *german.VARIANTS):
+        folder = runs_dir if variant == "english" else german.variant_dir(variant, runs_dir)
+        results[variant] = {}
+        for method in german.METHODS:
+            ranking = load_run(metrics.rerank_run_path(method, "dev", folder), "eval/german.py")
+            found = load_run(metrics.retrieval_run_path(method, "dev", folder), "eval/german.py")
+            if variant == "english":
+                ranking, found = (run.join(dev, on="query_id", how="semi") for run in (ranking, found))
+            scores = metrics.rerank_metrics(ranking, dev)
+            results[variant][method] = (scores, metrics.retrieval_metrics(found, dev))
+            if variant != "english" and method in german.RERANKERS:
+                found = load_run(german.dense_reranked_path(method, folder), "eval/german.py")
+                results[variant][f"bge_m3+{method}"] = (scores, metrics.retrieval_metrics(found, dev))
+    return results
+
+
+def german_checks(summary: dict) -> str:
+    rows = [
+        [f"`{split}`", *(row[key] for key in ("queries", "failed_first", "dropped", "kept", "identical_to_english"))]
+        for split, row in summary["checks"].items()
+    ]
+    header = ["Queries", "Translated", "Failed the check at first", "Dropped", "Kept", "Identical to the English query"]
+    return table(header, rows)
+
+
+def german_section(judgments: pl.DataFrame, queries: pl.DataFrame, summary: dict, runs_dir: Path) -> str:
+    results = german_results(judgments, queries, runs_dir)
+    de, back, en = results["german"], results["back"], results["english"]
+
+    def language_table(metric: str) -> str:
+        rows = [
+            [
+                DEV_METHODS[method],
+                *(cell(metrics.bootstrap(result[method][0][metric])) for result in (de, back, en)),
+                cell(metrics.paired_bootstrap(de[method][0], en[method][0], metric), True),
+            ]
+            for method in german.METHODS
+        ]
+        header = ["Method", "German", german.VARIANTS["back"], "The same queries in English", "German - English"]
+        return table([f"{header[0]}, {RERANK_METRICS[metric]}", *header[1:]], rows)
+
+    def name(method: str) -> str:
+        candidates, _, reranker = method.partition("+")
+        return f"BGE-M3, top {RERANK_DEPTH} sorted by {DEV_METHODS[reranker]}" if reranker else RETRIEVAL_METHODS[candidates]
+
+    recall_rows = [
+        [
+            name(method),
+            *(
+                f"{result[method][1][metric].mean():.3f}" if method in result else ""
+                for metric in RECALL_METRICS
+                for result in (de, back, en)
+            ),
+        ]
+        for method in de
+    ]
+    recall_header = [f"{column}, {language}" for column in RECALL_METRICS.values() for language in ("German", "back", "English")]
+
+    def difference(label: str, a: pl.DataFrame, b: pl.DataFrame, columns: Iterable[str]) -> list[str]:
+        return [label, *(cell(metrics.paired_bootstrap(a, b, column), True) for column in columns)]
+
+    tuned, untuned = "bge_rerank_ft", "bge_rerank"
+    ranking_rows = [
+        difference(f"{DEV_METHODS[a]} - {DEV_METHODS[b]}", de[a][0], de[b][0], RERANK_METRICS)
+        for a, b in (("bge_m3", "bm25_full"), ("hybrid", "bge_m3"), (untuned, "bge_m3"), (tuned, "bge_m3"), (tuned, untuned))
+    ]
+    ranking_rows += [
+        difference(f"{DEV_METHODS[m]}: translated back - German", back[m][0], de[m][0], RERANK_METRICS)
+        for m in german.METHODS
+    ]
+    search_rows = [
+        difference(f"{name(a)} - {name(b)}", de[a][1], de[b][1], RECALL_METRICS)
+        for a, b in (("hybrid", "bge_m3"), (f"bge_m3+{tuned}", tuned), (f"bge_m3+{untuned}", untuned))
+    ]
+    variant, method = german.CHOSEN
+    chosen, direct = results[variant][method], de[german.BEST_DIRECT]
+    changed = queries.filter(pl.col("query").str.to_lowercase() != pl.col("back").str.to_lowercase())
+    setup_rows = []
+    for label, kept in (("All", queries), ("Not the same as the original after translating back", changed)):
+        a, b = ([part.join(kept, on="query_id", how="semi") for part in parts] for parts in (chosen, direct))
+        differences = [metrics.paired_bootstrap(a[i], b[i], c) for i, columns in enumerate(SETUP_METRICS) for c in columns]
+        setup_rows.append([label, f"{a[0].height:,}", *(cell(difference, True) for difference in differences)])
+    setup_header = ["Queries", "Number", *(({**RERANK_METRICS, **RECALL_METRICS})[c] for columns in SETUP_METRICS for c in columns)]
+    return f"""## German home and kitchen queries, `dev`
+
+Machine-translated queries, not checked by a person. `{summary["model"]}` translated English queries of ESCI into German,
+and the products and grades stayed the same. A second call translated the German query back to English.
+
+- A lower score can come from a bad translation as well as from the search.
+- Translating back has an unfair advantage: the German text came from English.
+- The translation also corrects some spelling mistakes of the English queries, which can help the German scores.
+
+{german_checks(summary)}
+
+A translation fails if it is empty, lacks a number of the English query or is far too long. It is then tried once more,
+and dropped if it fails again.
+
+### The graded products of the {next(iter(de.values()))[0].height:,} German dev queries
+
+{language_table("ndcg")}
+
+{language_table("ndcg@10")}
+
+{table(["Difference, German queries", *RERANK_METRICS.values()], ranking_rows)}
+
+### All US products, German queries
+
+The same rough guide as above: products without a grade count as misses.
+
+{table(["Method", *recall_header], recall_rows)}
+
+{table(["Difference, German queries", *RECALL_METRICS.values()], search_rows)}
+
+### The setup for German
+
+**Translate the query to English, then search as in English:** hybrid search, with the top {RERANK_DEPTH} sorted by the fine-tuned
+reranker. The best setup without translation is BGE-M3 alone, sorted by the same reranker. The rules were fixed before
+the first German score: the candidates with the higher Recall@100, the reranker with the higher nDCG, and translation
+only if it is clearly better. The table shows the gain from translating:
+
+{table(setup_header, setup_rows)}
+
+The gain does not only come from queries that return to exactly the same words. It may still be smaller for questions
+that were written in German. Translating needs a paid call for every search, and its time was not measured."""
+
+
 def overlap_counts(first: pl.DataFrame, second: pl.DataFrame, judgments: pl.DataFrame) -> dict[str, int]:
     """How many Exact products are in the results of both runs, of only one of them, or of neither."""
     key = ["query_id", "product_id"]
@@ -274,7 +410,9 @@ def split_without(result: pl.DataFrame, judgments: pl.DataFrame) -> tuple[pl.Dat
     return result.join(without, on="query_id", how="semi"), result.join(without, on="query_id", how="anti")
 
 
-def build_tables(judgments: pl.DataFrame, segments: pl.DataFrame, runs_dir: Path) -> str:
+def build_tables(
+    judgments: pl.DataFrame, segments: pl.DataFrame, queries: pl.DataFrame, translation: dict, runs_dir: Path
+) -> str:
     test = judgments.filter(pl.col("split") == "test")
     dev = judgments.filter(pl.col("split") == "dev")
     results = {method: load_rerank(method, "test", test, runs_dir) for method in RERANK_METHODS}
@@ -391,7 +529,9 @@ too good on the queries it was chosen on.
 On the graded products, both methods rank the same list. There, a higher weight in this formula makes the order of
 BGE-M3 count less, not more, because its scores fall more slowly from rank to rank.
 
-{qdrant_section(runs_dir)}"""
+{qdrant_section(runs_dir)}
+
+{german_section(dev, queries, translation, runs_dir)}"""
 
 
 def replace_tables(page: str, tables: str) -> str:
@@ -411,9 +551,11 @@ def main() -> None:
 
     judgments = pl.read_parquet(args.data_dir / "esci" / "judgments.parquet")
     segments = pl.read_parquet(args.data_dir / "esci" / "query_segment.parquet")
+    queries = german.load_queries(args.data_dir).filter(pl.col("split") == german.SPLIT)
+    translation = json.loads((args.results_dir / "german_queries.json").read_text())
     path: Path = args.results_dir / "search.md"
     page = path.read_text() if path.exists() else f"# Search results\n\n{START}\n{END}\n"
-    page = replace_tables(page, build_tables(judgments, segments, args.runs_dir))
+    page = replace_tables(page, build_tables(judgments, segments, queries, translation, args.runs_dir))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(page)
     print(f"wrote {path}")
