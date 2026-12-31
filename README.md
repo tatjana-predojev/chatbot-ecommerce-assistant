@@ -8,7 +8,8 @@ retrieval-augmented generation (RAG) over product specifications and reviews.
 
 Phase 1 is finished: the data and a BM25 keyword search baseline ([spec](docs/phase1.md)). Phase 2, semantic search
 and ranking, is in progress ([spec](docs/phase2.md)): three embedding models, hybrid search and
-two rerankers are compared, one reranker is fine-tuned, and BGE-M3 is the chosen embedding model.
+two rerankers are compared, one reranker is fine-tuned, BGE-M3 is the chosen embedding model,
+and the methods are compared on German queries.
 The chatbot does not exist yet.
 
 ## Results so far
@@ -45,6 +46,13 @@ queries from 0.764 to 0.798, and from 0.777 to 0.816 on home and kitchen queries
 ([settings and curve](results/reranker_training.json)). In the whole catalogue it does not help: the recall in the top 10
 is 0.312, against 0.320 without fine-tuning. The tuned model puts more products without a grade in the top 10, and these
 count as misses, so this data cannot show whether its results are really worse there.
+
+German queries work worse than English ones if they are searched directly. On 190 development queries about home and
+kitchen, translated by a language model and not checked by a person, nDCG@10 of the fine-tuned reranker is 0.745,
+against 0.815 for the same queries in English. BM25 loses most, because the product texts are English. If the German
+query is first translated to English, nDCG@10 is 0.811, and the recall in the top 10 of the whole catalogue is 0.288
+instead of 0.156. The assistant will therefore translate German queries first. This comparison favours translation,
+because the German queries were made from English ones.
 
 In Qdrant, hybrid search over all 1.2 million products takes 11 ms per query on a laptop (median, without the embedding
 of the query) and has the same recall as the exact calculation. Its approximate vector search finds 96% of the exact
@@ -121,6 +129,16 @@ To fine-tune `bge_rerank` on the training queries as `bge_rerank_ft`, which is s
 uv run pipeline/train.py --smoke   # train 200 steps to measure speed and cost, $0.27
 uv run pipeline/train.py --yes     # start or continue the training, 3 hours and $3.21
 uv run pipeline/train.py --clean   # delete the training pairs and checkpoints on Modal, but not the model
+```
+
+To translate the home and kitchen queries into German and compare the methods on them (OpenAI and Modal, about $0.30):
+
+```bash
+uv run pipeline/german.py --yes                                           # translate into German and back
+uv run pipeline/embed.py --model bge_m3 --german --yes                    # embed the translated queries
+uv run eval/german.py                                                     # BM25, BGE-M3 and hybrid search
+uv run pipeline/rerank.py --model bge_rerank_ft --queries german --yes    # also bge_rerank, and --queries back
+uv run eval/german.py                                                     # all methods
 ```
 
 To search with [Qdrant](https://qdrant.tech), you need Docker and the BGE-M3 vectors of all products:

@@ -245,6 +245,89 @@ Hybrid search in Qdrant with this value has a Recall@10 of 0.270 and a Recall@10
 0.536, with a median of 11.0 ms and a 95th percentile of 13.7 ms
 for 100 products.
 
+## German home and kitchen queries, `dev`
+
+Machine-translated queries, not checked by a person. `gpt-6-luna` translated English queries of ESCI into German,
+and the products and grades stayed the same. A second call translated the German query back to English.
+
+- A lower score can come from a bad translation as well as from the search.
+- Translating back has an unfair advantage: the German text came from English.
+- The translation also corrects some spelling mistakes of the English queries, which can help the German scores.
+
+| Queries | Translated | Failed the check at first | Dropped | Kept | Identical to the English query |
+| --- | --- | --- | --- | --- | --- |
+| `dev` | 190 | 0 | 0 | 190 | 7 |
+| `test` | 300 | 1 | 0 | 300 | 9 |
+
+A translation fails if it is empty, lacks a number of the English query or is far too long. It is then tried once more,
+and dropped if it fails again.
+
+### The graded products of the 190 German dev queries
+
+| Method, nDCG | German | Translated back to English | The same queries in English | German - English |
+| --- | --- | --- | --- | --- |
+| BM25, title + brand + color + bullets | 0.782 [0.758, 0.804] | 0.829 [0.807, 0.850] | 0.822 [0.800, 0.843] | -0.040 [-0.060, -0.020] |
+| BGE-M3 | 0.835 [0.813, 0.857] | 0.851 [0.830, 0.871] | 0.856 [0.835, 0.875] | -0.021 [-0.037, -0.005] |
+| Hybrid, BM25 + BGE-M3 | 0.831 [0.809, 0.853] | 0.846 [0.824, 0.866] | 0.843 [0.823, 0.863] | -0.012 [-0.027, +0.004] |
+| bge-reranker-v2-m3 | 0.845 [0.824, 0.865] | 0.865 [0.845, 0.884] | 0.874 [0.855, 0.892] | -0.029 [-0.044, -0.014] |
+| bge-reranker-v2-m3, fine-tuned | 0.855 [0.835, 0.874] | 0.890 [0.871, 0.908] | 0.893 [0.874, 0.911] | -0.038 [-0.055, -0.022] |
+
+| Method, nDCG@10 | German | Translated back to English | The same queries in English | German - English |
+| --- | --- | --- | --- | --- |
+| BM25, title + brand + color + bullets | 0.624 [0.592, 0.655] | 0.701 [0.670, 0.731] | 0.690 [0.661, 0.719] | -0.066 [-0.099, -0.033] |
+| BGE-M3 | 0.716 [0.686, 0.746] | 0.729 [0.699, 0.758] | 0.738 [0.709, 0.767] | -0.022 [-0.047, +0.003] |
+| Hybrid, BM25 + BGE-M3 | 0.712 [0.682, 0.742] | 0.726 [0.695, 0.754] | 0.724 [0.696, 0.750] | -0.011 [-0.036, +0.012] |
+| bge-reranker-v2-m3 | 0.732 [0.703, 0.760] | 0.762 [0.733, 0.790] | 0.777 [0.750, 0.803] | -0.045 [-0.068, -0.023] |
+| bge-reranker-v2-m3, fine-tuned | 0.745 [0.715, 0.773] | 0.811 [0.783, 0.837] | 0.815 [0.788, 0.840] | -0.070 [-0.096, -0.046] |
+
+| Difference, German queries | nDCG | nDCG@10 | MRR |
+| --- | --- | --- | --- |
+| BGE-M3 - BM25, title + brand + color + bullets | +0.053 [+0.034, +0.073] | +0.092 [+0.060, +0.125] | +0.103 [+0.049, +0.157] |
+| Hybrid, BM25 + BGE-M3 - BGE-M3 | -0.004 [-0.012, +0.004] | -0.004 [-0.016, +0.008] | +0.000 [-0.023, +0.024] |
+| bge-reranker-v2-m3 - BGE-M3 | +0.010 [-0.004, +0.023] | +0.016 [-0.006, +0.037] | +0.037 [-0.005, +0.079] |
+| bge-reranker-v2-m3, fine-tuned - BGE-M3 | +0.020 [+0.003, +0.037] | +0.028 [+0.001, +0.056] | +0.030 [-0.015, +0.076] |
+| bge-reranker-v2-m3, fine-tuned - bge-reranker-v2-m3 | +0.010 [-0.006, +0.026] | +0.012 [-0.013, +0.038] | -0.007 [-0.050, +0.037] |
+| BM25, title + brand + color + bullets: translated back - German | +0.047 [+0.028, +0.066] | +0.077 [+0.046, +0.110] | +0.091 [+0.037, +0.147] |
+| BGE-M3: translated back - German | +0.016 [+0.001, +0.032] | +0.012 [-0.011, +0.037] | +0.038 [-0.003, +0.080] |
+| Hybrid, BM25 + BGE-M3: translated back - German | +0.015 [-0.002, +0.032] | +0.013 [-0.012, +0.039] | +0.032 [-0.012, +0.077] |
+| bge-reranker-v2-m3: translated back - German | +0.020 [+0.006, +0.033] | +0.030 [+0.009, +0.051] | +0.024 [-0.011, +0.059] |
+| bge-reranker-v2-m3, fine-tuned: translated back - German | +0.035 [+0.018, +0.051] | +0.066 [+0.041, +0.091] | +0.063 [+0.021, +0.105] |
+
+### All US products, German queries
+
+The same rough guide as above: products without a grade count as misses.
+
+| Method | Recall@10, German | Recall@10, back | Recall@10, English | Recall@100, German | Recall@100, back | Recall@100, English |
+| --- | --- | --- | --- | --- | --- | --- |
+| BM25, title + brand + color + bullets | 0.053 | 0.192 | 0.202 | 0.137 | 0.453 | 0.447 |
+| BGE-M3 | 0.120 | 0.209 | 0.227 | 0.330 | 0.495 | 0.497 |
+| Hybrid, BM25 + BGE-M3 | 0.108 | 0.236 | 0.261 | 0.312 | 0.521 | 0.524 |
+| Hybrid, top 50 sorted by bge-reranker-v2-m3 | 0.169 | 0.291 | 0.309 | 0.312 | 0.521 | 0.524 |
+| BGE-M3, top 50 sorted by bge-reranker-v2-m3 | 0.158 | 0.276 |  | 0.330 | 0.495 |  |
+| Hybrid, top 50 sorted by bge-reranker-v2-m3, fine-tuned | 0.159 | 0.288 | 0.302 | 0.312 | 0.521 | 0.524 |
+| BGE-M3, top 50 sorted by bge-reranker-v2-m3, fine-tuned | 0.156 | 0.278 |  | 0.330 | 0.495 |  |
+
+| Difference, German queries | Recall@10 | Recall@100 |
+| --- | --- | --- |
+| Hybrid, BM25 + BGE-M3 - BGE-M3 | -0.012 [-0.028, +0.006] | -0.018 [-0.041, +0.005] |
+| BGE-M3, top 50 sorted by bge-reranker-v2-m3, fine-tuned - Hybrid, top 50 sorted by bge-reranker-v2-m3, fine-tuned | -0.003 [-0.021, +0.012] | +0.018 [-0.005, +0.041] |
+| BGE-M3, top 50 sorted by bge-reranker-v2-m3 - Hybrid, top 50 sorted by bge-reranker-v2-m3 | -0.011 [-0.026, +0.002] | +0.018 [-0.005, +0.041] |
+
+### The setup for German
+
+**Translate the query to English, then search as in English:** hybrid search, with the top 50 sorted by the fine-tuned
+reranker. The best setup without translation is BGE-M3 alone, sorted by the same reranker. The rules were fixed before
+the first German score: the candidates with the higher Recall@100, the reranker with the higher nDCG, and translation
+only if it is clearly better. The table shows the gain from translating:
+
+| Queries | Number | nDCG | nDCG@10 | Recall@10 | Recall@100 |
+| --- | --- | --- | --- | --- | --- |
+| All | 190 | +0.035 [+0.018, +0.051] | +0.066 [+0.041, +0.091] | +0.132 [+0.098, +0.167] | +0.190 [+0.145, +0.236] |
+| Not the same as the original after translating back | 142 | +0.039 [+0.018, +0.060] | +0.072 [+0.041, +0.103] | +0.118 [+0.081, +0.158] | +0.185 [+0.135, +0.236] |
+
+The gain does not only come from queries that return to exactly the same words. It may still be smaller for questions
+that were written in German. Translating needs a paid call for every search, and its time was not measured.
+
 <!-- end of tables -->
 
 ## Where BM25 fails

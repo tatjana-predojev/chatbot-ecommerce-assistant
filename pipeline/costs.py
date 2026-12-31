@@ -14,12 +14,12 @@ def spent(folder: Path) -> float:
 
 
 def openai_spent(data_dir: Path) -> float:
-    return spent(data_dir / "vectors" / "openai_small")
+    return spent(data_dir / "vectors" / "openai_small") + spent(data_dir / "german")
 
 
 def modal_spent(data_dir: Path, runs_dir: Path) -> float:
-    return spent(data_dir / "vectors") - openai_spent(data_dir) + sum(
-        spent(runs_dir / name) for name in ("rerankers", "training")
+    return spent(data_dir / "vectors") - spent(data_dir / "vectors" / "openai_small") + sum(
+        spent(runs_dir / name) for name in ("rerankers", "training", "german")
     )
 
 

@@ -85,6 +85,10 @@ def test_the_modal_budget_counts_embeddings_and_rerankers(tmp_path: Path) -> Non
     (tmp_path / "runs" / "training" / "training.json").write_text('{"usd": 2.0}')
     assert costs.modal_spent(tmp_path, tmp_path / "runs") == 3.5
     assert costs.openai_spent(tmp_path) == 0.5
+    (tmp_path / "german").mkdir()
+    (tmp_path / "german" / "jobs.jsonl").write_text('{"usd": 0.25}')
+    assert costs.openai_spent(tmp_path) == 0.75
+    assert costs.modal_spent(tmp_path, tmp_path / "runs") == 3.5
     costs.check_budget("modal", 1.5, 8.5)
     with pytest.raises(SystemExit, match="over the budget"):
         costs.check_budget("modal", 1.5, 8.6)

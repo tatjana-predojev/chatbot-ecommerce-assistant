@@ -67,6 +67,11 @@ accurate.
   `--clean` deletes the training pairs and checkpoints on Modal. Writes `results/reranker_training.json`.
 - `uv run eval/latency.py --model <name> --device l4 --yes`: time to rerank 50 products (paid, a few cents). On the laptop:
   `uv run --group cpu eval/latency.py --model <name> --device cpu` (downloads the model, 9 to 20 minutes at full load).
+- `uv run pipeline/german.py`: translate the home and kitchen queries into German and back with `gpt-6-luna`, into
+  `data/german/queries.parquet`, and write `results/german_queries.json`. `--yes` starts the paid job (a few cents).
+- `uv run eval/german.py`: compare the methods on the German `dev` queries and on those translated back to English. In
+  this order: `pipeline/embed.py --model bge_m3 --german --yes`, `eval/german.py`, `pipeline/rerank.py --model
+  <bge_rerank|bge_rerank_ft> --queries <german|back> --yes`, and `eval/german.py` again.
 - `docker compose up -d`: start Qdrant on `localhost:6333`, with its storage in `data/qdrant/`. `docker compose stop`
   stops it. Tests that need Qdrant are skipped if it is not running.
 - `uv run pipeline/index.py`: load the collections `catalogue` and `all_products` into Qdrant (about 8 minutes).
